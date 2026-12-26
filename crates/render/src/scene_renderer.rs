@@ -13069,7 +13069,8 @@ fn foreign_composite_id(texture: &str, own_id: Option<u64>) -> Option<u64> {
 
 /// Effects can sample the finished image of another layer (`_rt_imageLayerComposite_<id>_a`), often
 /// a hidden one: X-ray reveals, outfit and version switches. This inserts a hidden copy of every
-/// such layer right before its first user and points the texture slots at it. The copies have no
+/// such layer right before its first user (a composition layer: at its own place, if that comes
+/// first) and points the texture slots at it. The copies have no
 /// name, which keeps them out of the layer list scripts see. Returns them by object index.
 /// Numbers the layers that repeat a name, so that a script changes its own layer and not another.
 /// The first one keeps the plain name, which is the one `thisScene.getLayer` finds.
@@ -13170,10 +13171,34 @@ fn insert_composite_sources(
         ready: HashMap::new(),
         next_id: originals.iter().filter_map(|o| o.id).max().unwrap_or(0) + 1,
     };
-    for original in &originals {
-        let mut obj = original.clone();
-        if any_can_show || obj_can_become_visible(&obj) || inserter.is_active(obj.visible.as_ref())
+    let drawn: Vec<bool> = originals
+        .iter()
+        .map(|o| {
+            any_can_show || obj_can_become_visible(o) || inserter.is_active(o.visible.as_ref())
+        })
+        .collect();
+    let sampled: HashSet<u64> = originals
+        .iter()
+        .zip(&drawn)
+        .filter(|(_, drawn)| **drawn)
+        .flat_map(|(o, _)| o.effects.iter().map(move |e| (o.id, e)))
+        .filter(|(_, e)| effect_is_used(e, user_props))
+        .flat_map(|(own_id, e)| {
+            let textures = e.passes.iter().flat_map(|p| p.textures.iter().flatten());
+            textures.filter_map(move |t| foreign_composite_id(t, own_id))
+        })
+        .collect();
+    for (original, drawn) in originals.iter().zip(drawn) {
+        // A composition layer shows the scene below it, so its image has to be taken here: right
+        // before its user it would show everything drawn in between as well.
+        if let Some(id) = original.id
+            && is_compose_object(original)
+            && sampled.contains(&id)
         {
+            inserter.insert(id);
+        }
+        let mut obj = original.clone();
+        if drawn {
             let own_id = obj.id;
             inserter.link(&mut obj, own_id);
         }
@@ -17192,6 +17217,27 @@ void main() {
         assert_eq!(alignment_pivot(None), [0.0, 0.0]);
         assert_eq!(alignment_pivot(Some("bottom")), [0.0, 0.5]);
         assert_eq!(alignment_pivot(Some("top right")), [-0.5, -0.5]);
+    }
+
+    #[test]
+    fn composition_layers_are_sampled_at_their_own_place() {
+        let scene = r#"{"objects":[
+            {"id":1,"name":"glow","image":"models/util/fullscreenlayer.json"},
+            {"id":2,"name":"unused","image":"models/util/composelayer.json"},
+            {"id":3,"name":"cover","image":"a.json"},
+            {"id":4,"name":"user","image":"b.json","effects":[{"file":"e","passes":[{"textures":[
+                "_rt_imageLayerComposite_1_a","_rt_imageLayerComposite_3_a","_rt_imageLayerComposite_5_a"]}]}]},
+            {"id":5,"name":"later","image":"models/util/fullscreenlayer.json"}]}"#;
+        let mut doc = SceneDocument::parse_str(scene).expect("scene");
+        let sources = insert_composite_sources(&mut doc, &BTreeMap::new());
+        let names: Vec<&str> = doc.objects.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["", "glow", "unused", "cover", "", "", "user", "later"]
+        );
+        assert_eq!(sources[&0].layer_name, "glow");
+        assert_eq!(sources[&4].layer_name, "cover");
+        assert_eq!(sources[&5].layer_name, "later");
     }
 
     #[test]
