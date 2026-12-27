@@ -1074,6 +1074,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
             }
 
             let ev = host.poll_events(check_pause).map_err(|e| e.to_string())?;
+            crate::trim_after_display_change(!ev.topology_diff.is_empty());
             if ev.quit_requested {
                 break 'run_loop;
             }
