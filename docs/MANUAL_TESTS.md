@@ -471,3 +471,7 @@ Needs two displays of the same aspect ratio.
 
 - [ ] Music tab: choose a picture, move blur, brightness and opacity; the wallpaper follows each change. Choosing a backdrop style removes the picture.
 - [ ] With two displays in per-display mode, apply Music to one of them only; Stop leaves other wallpapers running.
+
+## Explorer restart
+
+- [ ] With a scene, then a video wallpaper running, restart Windows Explorer from Task Manager: the wallpaper is back and moving within a few seconds, without applying it again.

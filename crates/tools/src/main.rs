@@ -494,8 +494,14 @@ fn cmd_bench_wgpu_24h2() -> Result<(), String> {
             }
         };
         let pipeline = AnimatedColorPipeline::new(gpu.device(), config_preview.format);
-        let mut mon_surface = match MonitorSurface::new(&gpu, &pipeline, raw_surface, 1280, 720, 0)
-        {
+        let mut mon_surface = match MonitorSurface::new(
+            &gpu,
+            &pipeline,
+            frame_render::WallpaperTarget::Native(raw_surface),
+            1280,
+            720,
+            0,
+        ) {
             Ok(s) => s,
             Err(err) => {
                 println!("  FAIL MonitorSurface::new: {err}\n");
@@ -520,7 +526,9 @@ fn cmd_bench_wgpu_24h2() -> Result<(), String> {
         }
         let elapsed = t0.elapsed();
 
-        mon_surface.resize(&gpu, 1920, 1080);
+        mon_surface
+            .resize(&gpu, 1920, 1080)
+            .map_err(|e| e.to_string())?;
         let resize_ok = mon_surface
             .render_animated_frame(&gpu, &pipeline, 1.0, Some((0.25, 0.75)))
             .is_ok();
@@ -542,6 +550,20 @@ fn cmd_bench_wgpu_24h2() -> Result<(), String> {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
+unsafe fn wallpaper_target(
+    instance: &frame_render::Instance,
+    window: &frame_desktop_host::WallpaperWindow,
+) -> frame_render::Result<frame_render::WallpaperTarget> {
+    #[cfg(target_os = "linux")]
+    if let Some(target) = window.plasma_shm_target() {
+        return Ok(frame_render::WallpaperTarget::Plasma(target));
+    }
+    // SAFETY: As required by this function, the host outlives the surface.
+    unsafe { GpuContext::create_surface_for_window(instance, window) }
+        .map(frame_render::WallpaperTarget::Native)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 struct RenderBundle {
     gpu: GpuContext,
     pipeline: AnimatedColorPipeline,
@@ -559,18 +581,18 @@ impl RenderBundle {
         let instance = GpuContext::create_instance(gpu_cfg);
         // SAFETY: `RenderBundle` is always dropped before `DesktopHost` (and cleared on hotplug
         // before removed windows are dropped).
-        let first_surface = unsafe { GpuContext::create_surface_for_window(&instance, first_win) }
+        let first_surface =
+            unsafe { crate::wallpaper_target(&instance, first_win) }.map_err(|e| e.to_string())?;
+        let gpu = GpuContext::new(instance, first_surface.compatible_surface(), gpu_cfg)
             .map_err(|e| e.to_string())?;
-        let gpu =
-            GpuContext::new(instance, Some(&first_surface), gpu_cfg).map_err(|e| e.to_string())?;
-        let first_cfg = gpu
-            .build_surface_config(
-                &first_surface,
+        let format = first_surface
+            .color_format(
+                &gpu,
                 first_win.monitor().bounds.width(),
                 first_win.monitor().bounds.height(),
             )
             .map_err(|e| e.to_string())?;
-        let pipeline = AnimatedColorPipeline::new(gpu.device(), first_cfg.format);
+        let pipeline = AnimatedColorPipeline::new(gpu.device(), format);
 
         let mut surfaces = HashMap::with_capacity(windows.len());
         let first_ms = MonitorSurface::new(
@@ -586,7 +608,7 @@ impl RenderBundle {
 
         for (idx, win) in windows.iter().enumerate().skip(1) {
             // SAFETY: `surfaces` is strictly dropped before `host` drops its windows.
-            let surf = unsafe { GpuContext::create_surface_for_window(gpu.instance(), win) }
+            let surf = unsafe { crate::wallpaper_target(gpu.instance(), win) }
                 .map_err(|e| e.to_string())?;
             let ms = MonitorSurface::new(
                 &gpu,
@@ -622,12 +644,11 @@ impl RenderBundle {
             let w = win.monitor().bounds.width();
             let h = win.monitor().bounds.height();
             if let Some(ms) = self.surfaces.get_mut(name) {
-                ms.resize(&self.gpu, w, h);
+                ms.resize(&self.gpu, w, h).map_err(|e| e.to_string())?;
             } else {
                 // SAFETY: `self.surfaces` is cleared before `host` drops windows.
-                let surf =
-                    unsafe { GpuContext::create_surface_for_window(self.gpu.instance(), win) }
-                        .map_err(|e| e.to_string())?;
+                let surf = unsafe { crate::wallpaper_target(self.gpu.instance(), win) }
+                    .map_err(|e| e.to_string())?;
                 let ms = MonitorSurface::new(&self.gpu, &self.pipeline, surf, w, h, idx)
                     .map_err(|e| e.to_string())?;
                 self.surfaces.insert(name.to_string(), ms);
@@ -741,8 +762,12 @@ fn cmd_run_color(args: &[String]) -> Result<(), String> {
         }
 
         if !events.topology_diff.is_empty() || events.explorer_reattached {
+            for lost in &events.topology_diff.removed {
+                bundle.surfaces.remove(lost);
+            }
             bundle.sync_with_host(&host)?;
             unpainted = unpainted_monitors(&host);
+            owe_new_windows_a_frame(&mut unpainted, &events.topology_diff);
         }
 
         if bundle.gpu.is_device_lost() {
@@ -847,6 +872,15 @@ pub(crate) fn unpainted_monitors(host: &DesktopHost) -> std::collections::HashSe
         .iter()
         .map(|w| w.monitor().device_name.clone())
         .collect()
+}
+
+/// A window made while the wallpaper runs shows nothing until it is painted, paused or not.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn owe_new_windows_a_frame(
+    unpainted: &mut std::collections::HashSet<String>,
+    diff: &frame_desktop_host::MonitorTopologyDiff,
+) {
+    unpainted.extend(diff.added.iter().map(|m| m.device_name.clone()));
 }
 
 #[cfg(any(windows, target_os = "linux"))]

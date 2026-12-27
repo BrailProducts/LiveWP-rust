@@ -228,10 +228,10 @@ impl Live2DRenderBundle {
             .ok_or_else(|| "no monitor windows created by DesktopHost".to_string())?;
 
         // SAFETY: `surfaces` are always dropped before `DesktopHost` drops windows.
-        let first_surface = unsafe { GpuContext::create_surface_for_window(&instance, first_win) }
+        let first_surface =
+            unsafe { crate::wallpaper_target(&instance, first_win) }.map_err(|e| e.to_string())?;
+        let gpu = GpuContext::new(instance, first_surface.compatible_surface(), gpu_cfg)
             .map_err(|e| e.to_string())?;
-        let gpu =
-            GpuContext::new(instance, Some(&first_surface), gpu_cfg).map_err(|e| e.to_string())?;
 
         let mut surfaces = HashMap::new();
         let first_dev = first_win.monitor().device_name.clone();
@@ -250,7 +250,7 @@ impl Live2DRenderBundle {
             let mw = win.monitor().bounds.width().max(1);
             let mh = win.monitor().bounds.height().max(1);
             // SAFETY: `surfaces` are always dropped before `DesktopHost` drops windows.
-            let surf = unsafe { GpuContext::create_surface_for_window(gpu.instance(), win) }
+            let surf = unsafe { crate::wallpaper_target(gpu.instance(), win) }
                 .map_err(|e| e.to_string())?;
             let ms = SceneMonitorSurface::new(&gpu, surf, mw, mh).map_err(|e| e.to_string())?;
             surfaces.insert(dev, ms);
@@ -291,12 +291,13 @@ impl Live2DRenderBundle {
             let mw = win.monitor().bounds.width().max(1);
             let mh = win.monitor().bounds.height().max(1);
             if let Some(existing) = self.surfaces.get_mut(dev) {
-                existing.resize(&self.gpu, mw, mh);
+                existing
+                    .resize(&self.gpu, mw, mh)
+                    .map_err(|e| e.to_string())?;
             } else {
                 // SAFETY: `surfaces` are always dropped before `DesktopHost` drops windows.
-                let surf =
-                    unsafe { GpuContext::create_surface_for_window(self.gpu.instance(), win) }
-                        .map_err(|e| e.to_string())?;
+                let surf = unsafe { crate::wallpaper_target(self.gpu.instance(), win) }
+                    .map_err(|e| e.to_string())?;
                 let ms =
                     SceneMonitorSurface::new(&self.gpu, surf, mw, mh).map_err(|e| e.to_string())?;
                 self.surfaces.insert(dev.clone(), ms);
@@ -522,8 +523,12 @@ pub(crate) fn cmd_run_live2d(args: &[String]) -> Result<(), String> {
                 break None;
             }
             if !ev.topology_diff.is_empty() {
+                for lost in &ev.topology_diff.removed {
+                    bundle.surfaces.remove(lost);
+                }
                 bundle.sync_with_host(&host)?;
                 unpainted = crate::unpainted_monitors(&host);
+                crate::owe_new_windows_a_frame(&mut unpainted, &ev.topology_diff);
             }
 
             let all_paused = manual_paused
