@@ -36,7 +36,7 @@ jobs:
       - name: Build release binaries
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
-        run: cargo build --release --locked -p frame-ui -p frame-tools
+        run: cargo build --release --locked -p frame-ui -p frame-tools -p frame-taskbar-tap
 
       - name: Fetch pinned LGPL-2.1 libmpv-2.dll (zhongfly/mpv-winbuild)
         shell: pwsh
@@ -72,6 +72,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/stage/bin | Out-Null
           Copy-Item target/release/frame-ui.exe dist/stage/frame-rust.exe
           Copy-Item target/release/frame-tools.exe dist/stage/bin/frame-tools.exe
+          Copy-Item target/release/frame_taskbar_tap.dll dist/stage/bin/frame_taskbar_tap.dll
           Copy-Item third_party/mpv/libmpv-2.dll dist/stage/bin/libmpv-2.dll
           Copy-Item LICENSE dist/stage/LICENSE
           Copy-Item THIRD_PARTY_NOTICES.txt dist/stage/THIRD_PARTY_NOTICES.txt

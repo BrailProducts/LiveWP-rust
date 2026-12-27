@@ -559,6 +559,8 @@ pub struct UiApp {
     tray: Option<SystemTrayIcon>,
     #[cfg(windows)]
     icons: crate::icons::IconAutoHider,
+    #[cfg(windows)]
+    taskbar: crate::taskbar::TaskbarPainter,
     hotkeys: Option<GlobalHotkeys>,
     playlist_cursors: BTreeMap<String, usize>,
     /// Start of each rotating display's running interval: its last wallpaper choice, rotation or
@@ -728,6 +730,8 @@ impl UiApp {
             config_path.with_file_name("desktop_icons_hidden"),
             supervisor.worker_executable(),
         );
+        #[cfg(windows)]
+        let taskbar = crate::taskbar::TaskbarPainter::new(supervisor.worker_executable());
         let tray = SystemTrayIcon::new_with_ui_and_icon_and_labels(
             "frame-rust",
             Some(TRAY_LOGO_PNG),
@@ -777,6 +781,8 @@ impl UiApp {
             tray,
             #[cfg(windows)]
             icons,
+            #[cfg(windows)]
+            taskbar,
             hotkeys,
             playlist_cursors: BTreeMap::new(),
             playlist_last_cycles: BTreeMap::new(),
@@ -1470,6 +1476,11 @@ impl UiApp {
                 } else {
                     250
                 };
+            #[cfg(windows)]
+            self.taskbar.tick(&self.settings, |norm_key| {
+                let item = self.library.iter().find(|w| w.norm_key == norm_key)?;
+                Some((item.key.clone(), self.previews.get(&item.key)?))
+            });
             // Look again soon while the icons are hidden, so they come back at once.
             #[cfg(windows)]
             let timeout_ms = {
@@ -1505,7 +1516,10 @@ impl UiApp {
         self.hotkeys = None;
         self.tray = None;
         #[cfg(windows)]
-        self.icons.show();
+        {
+            self.icons.show();
+            self.taskbar.restore();
+        }
         self.drop_trial();
         self.supervisor.stop();
         self.delete_doomed();
@@ -2886,6 +2900,8 @@ impl UiApp {
                 single_decode_clone,
                 close_to_tray,
                 hide_desktop_icons_minutes,
+                taskbar_style,
+                taskbar_opacity,
                 start_with_windows,
                 allow_web_redirects,
                 allow_web_pointer_input,
@@ -3002,6 +3018,14 @@ impl UiApp {
                 if let Some(mins) = hide_desktop_icons_minutes {
                     self.settings.hide_desktop_icons_minutes = mins.min(1440);
                 }
+                if let Some(style) = taskbar_style {
+                    self.settings.taskbar_style = style;
+                }
+                if let Some(opacity) = taskbar_opacity {
+                    self.settings.taskbar_opacity = opacity;
+                }
+                #[cfg(windows)]
+                self.taskbar.refresh();
                 if let Some(ct) = close_to_tray {
                     self.settings.close_to_tray = ct;
                 }

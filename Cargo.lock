@@ -1100,6 +1100,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "frame-taskbar-tap"
+version = "3.5.0"
+dependencies = [
+ "windows 0.101.0",
+ "windows-core 0.101.0",
+]
+
+[[package]]
 name = "frame-tools"
 version = "3.5.0"
 dependencies = [

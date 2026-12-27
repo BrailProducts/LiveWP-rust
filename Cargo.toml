@@ -10,6 +10,7 @@ members = [
     "crates/video",
     "crates/audio",
     "crates/ui",
+    "crates/taskbar-tap",
     "crates/tools",
     "xtask",
 ]

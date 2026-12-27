@@ -86,7 +86,7 @@ Library, Discover, Now Playing, displays and settings. The window takes its colo
 - **Your own music:** play a song of yours with any wallpaper.
 - **Pause rules:** fullscreen, maximized, battery, other audio playing, or per application.
 - **Per wallpaper:** alignment, speed, flip, volume and colour adjustments.
-- **Extras:** matching lock screen and static wallpaper, hiding desktop icons while you are away, global hotkeys (`Ctrl+Alt+P` pause, `Ctrl+Alt+M` mute, `Ctrl+Alt+N` next).
+- **Extras:** matching lock screen and static wallpaper, hiding desktop icons while you are away, a clear taskbar or one in the color of the wallpaper (Windows), global hotkeys (`Ctrl+Alt+P` pause, `Ctrl+Alt+M` mute, `Ctrl+Alt+N` next).
 
 ### Finding wallpapers
 
@@ -240,7 +240,7 @@ Measured with the 3.0.0 `.deb` on Ubuntu 26.04 with GNOME 50 (i7-12650H, Intel U
 **Windows** 10 or 11, stable Rust (edition 2024) and the MSVC build tools:
 
 ```powershell
-cargo build --release -p frame-ui -p frame-tools
+cargo build --release -p frame-ui -p frame-tools -p frame-taskbar-tap
 .\target\release\frame-ui.exe
 ```
 

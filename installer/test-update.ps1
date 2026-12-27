@@ -13,6 +13,7 @@ Copy-Item LICENSE, THIRD_PARTY_NOTICES.txt $stage
 # The worker and the video library are never started here; any file will do.
 Copy-Item $Program (Join-Path $stage 'bin\frame-tools.exe')
 Copy-Item LICENSE (Join-Path $stage 'bin\libmpv-2.dll')
+Copy-Item LICENSE (Join-Path $stage 'bin\frame_taskbar_tap.dll')
 
 function New-Msi([string]$version) {
     $out = Join-Path $work "frame-rust-v$version-win64-setup.msi"

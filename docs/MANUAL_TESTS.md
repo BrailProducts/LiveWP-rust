@@ -488,3 +488,9 @@ Needs two displays of the same aspect ratio.
 - [ ] Ctrl+click and Shift+click pick several wallpapers; the right-click menu adds them to a folder and a playlist, and Escape unpicks.
 - [ ] Playlists: "Change when frame-rust starts" on, quit and start: another wallpaper shows, and nothing changes after "Stop".
 - [ ] Settings, Hotkeys: add shortcuts for two playlists on one display and "next" on all; each works with the app in the tray, `Ctrl+C` is refused.
+
+## Taskbar background
+
+- [ ] Settings, System, Taskbar background, on Windows 11 and 10, with a taskbar on two displays: Clear shows what is behind the icons; Color of the wallpaper gives each taskbar the color of its own display and follows a wallpaper change; the opacity slider works; Windows default gives the old look back.
+- [ ] With Clear on, end `frame-rust.exe` in the Task Manager: the Windows 11 background is back at once. Start it, restart Explorer: the taskbar is clear again within a few seconds.
+- [ ] With the wallpaper color and a yellow wallpaper, the clock is readable in the light and in the dark Windows theme.

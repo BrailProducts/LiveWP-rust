@@ -4140,6 +4140,17 @@
     syncFpsPresetButtons(Number(document.getElementById("set-fps").value));
     syncQualityPresetButtons();
     syncWallpaperCacheCard();
+    syncTaskbarOpacity();
+  }
+
+  /** The opacity is that of the wallpaper color, so the other styles have none. */
+  function syncTaskbarOpacity() {
+    const slider = document.getElementById("set-taskbar-opacity");
+    const off = document.getElementById("set-taskbar-style").value !== "wallpaper";
+    slider.disabled = off;
+    document.getElementById("card-taskbar-opacity").classList.toggle("needs-other", off);
+    document.getElementById("set-taskbar-opacity-val").textContent = `${slider.value}%`;
+    updateSliderFill(slider);
   }
 
   function fillSettingsForm() {
@@ -4191,6 +4202,8 @@
     document.getElementById("set-close-tray").checked = Boolean(state.settings.closeToTray);
     document.getElementById("set-single-decode").checked = Boolean(state.settings.singleDecodeClone);
     document.getElementById("set-hide-icons").value = String(state.settings.hideDesktopIconsMinutes || 0);
+    document.getElementById("set-taskbar-style").value = state.settings.taskbarStyle || "default";
+    document.getElementById("set-taskbar-opacity").value = String(state.settings.taskbarOpacity ?? 80);
     document.getElementById("set-start-windows").checked = Boolean(state.settings.startWithWindows);
     const syncDesktopEl = document.getElementById("set-sync-win-wallpaper");
     if (syncDesktopEl) syncDesktopEl.checked = Boolean(state.settings.syncWindowsWallpaper);
@@ -5426,6 +5439,8 @@
       });
     });
     document.getElementById("set-pause-free-mem").addEventListener("change", syncWallpaperCacheCard);
+    document.getElementById("set-taskbar-style").addEventListener("change", syncTaskbarOpacity);
+    document.getElementById("set-taskbar-opacity").addEventListener("input", syncTaskbarOpacity);
     document.getElementById("set-fps").addEventListener("input", (e) => {
       syncFpsPresetButtons(Number(e.target.value));
       state.qualityDraft.preset = detectMatchingQualityPreset();
@@ -5549,6 +5564,8 @@
         close_to_tray: document.getElementById("set-close-tray").checked,
         single_decode_clone: document.getElementById("set-single-decode").checked,
         hide_desktop_icons_minutes: Number(document.getElementById("set-hide-icons").value) || 0,
+        taskbar_style: document.getElementById("set-taskbar-style").value,
+        taskbar_opacity: Number(document.getElementById("set-taskbar-opacity").value),
         start_with_windows: document.getElementById("set-start-windows").checked,
         sync_windows_wallpaper: Boolean(document.getElementById("set-sync-win-wallpaper") && document.getElementById("set-sync-win-wallpaper").checked),
         sync_windows_lockscreen: Boolean(document.getElementById("set-sync-win-lockscreen") && document.getElementById("set-sync-win-lockscreen").checked),

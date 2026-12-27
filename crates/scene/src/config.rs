@@ -242,6 +242,13 @@ impl MonitorPlaylistConfig {
     }
 }
 
+/// `AppSettings::taskbar_style`: as Windows draws it.
+pub const TASKBAR_DEFAULT: &str = "default";
+/// `AppSettings::taskbar_style`: only the icons, on what is behind them.
+pub const TASKBAR_CLEAR: &str = "clear";
+/// `AppSettings::taskbar_style`: the main color of the wallpaper on that display.
+pub const TASKBAR_WALLPAPER: &str = "wallpaper";
+
 /// Most shortcuts of one's own that are kept.
 const MAX_SHORTCUTS: usize = 32;
 
@@ -538,6 +545,11 @@ pub struct AppSettings {
     /// Hide the desktop icons after this many idle minutes (`0` = never, the default).
     #[serde(default)]
     pub hide_desktop_icons_minutes: u32,
+    /// Background of the Windows taskbar: [`TASKBAR_DEFAULT`], [`TASKBAR_CLEAR`] or
+    /// [`TASKBAR_WALLPAPER`].
+    pub taskbar_style: String,
+    /// How much the wallpaper color covers what is behind the taskbar, in percent.
+    pub taskbar_opacity: u8,
     /// Launch `frame-ui --minimized` automatically when signing into Windows (default `false`).
     pub start_with_windows: bool,
     /// Match the static Windows desktop wallpaper to a still of the active live wallpaper
@@ -657,6 +669,8 @@ impl Default for AppSettings {
             single_decode_clone: false,
             wallpapers_stopped: false,
             hide_desktop_icons_minutes: 0,
+            taskbar_style: TASKBAR_DEFAULT.to_string(),
+            taskbar_opacity: 80,
             start_with_windows: false,
             sync_windows_wallpaper: true,
             sync_windows_lockscreen: false,
@@ -1178,6 +1192,10 @@ impl AppSettings {
         for ov in self.wallpaper_display.values_mut() {
             ov.sanitize();
         }
+        if ![TASKBAR_CLEAR, TASKBAR_WALLPAPER].contains(&self.taskbar_style.as_str()) {
+            self.taskbar_style = TASKBAR_DEFAULT.to_string();
+        }
+        self.taskbar_opacity = self.taskbar_opacity.min(100);
         let mut seen_exes = std::collections::HashSet::new();
         let mut clean_rules = Vec::with_capacity(self.app_rules.len());
         for rule in self.app_rules.drain(..) {

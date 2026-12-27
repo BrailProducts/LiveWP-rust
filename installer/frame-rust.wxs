@@ -74,6 +74,9 @@
       <Component Id="LibMpvRuntime" Guid="E14A7C39-2B85-4D6E-91F2-7C8A3E5B4D09">
         <File Id="LibMpvDll" Source="$(var.StageDir)\bin\libmpv-2.dll" KeyPath="yes" />
       </Component>
+      <Component Id="TaskbarTap" Guid="FC83F45F-0ABE-48C5-80AE-043DF4FF8E87">
+        <File Id="TaskbarTapDll" Source="$(var.StageDir)\bin\frame_taskbar_tap.dll" KeyPath="yes" />
+      </Component>
     </ComponentGroup>
 
     <ComponentGroup Id="Shortcuts">

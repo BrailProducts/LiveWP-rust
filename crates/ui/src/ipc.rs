@@ -301,6 +301,12 @@ pub enum UiRequest {
         /// Hide the desktop icons after this many idle minutes (`0` = never).
         #[serde(default)]
         hide_desktop_icons_minutes: Option<u32>,
+        /// Background of the Windows taskbar (`"default"`, `"clear"` or `"wallpaper"`).
+        #[serde(default)]
+        taskbar_style: Option<String>,
+        /// Percentage the wallpaper color covers of what is behind the taskbar.
+        #[serde(default)]
+        taskbar_opacity: Option<u8>,
         /// Start `frame-ui --minimized` automatically when signing into Windows.
         start_with_windows: Option<bool>,
         /// Let web wallpapers redirect to `https://` websites (Linux only; absent elsewhere).
@@ -953,6 +959,8 @@ pub struct UiSettingsDto {
     /// Minimize UI window to system tray on close (`X`).
     pub close_to_tray: bool,
     pub hide_desktop_icons_minutes: u32,
+    pub taskbar_style: String,
+    pub taskbar_opacity: u8,
     /// Launch minimized in tray when signing into Windows.
     pub start_with_windows: bool,
     /// Match static Windows desktop wallpaper to a still of the active live wallpaper (#57).
@@ -1024,6 +1032,8 @@ impl From<&AppSettings> for UiSettingsDto {
             allow_web_pointer_input: s.allow_web_pointer_input,
             close_to_tray: s.close_to_tray,
             hide_desktop_icons_minutes: s.hide_desktop_icons_minutes,
+            taskbar_style: s.taskbar_style.clone(),
+            taskbar_opacity: s.taskbar_opacity,
             start_with_windows: s.start_with_windows,
             sync_windows_wallpaper: s.sync_windows_wallpaper,
             sync_windows_lockscreen: s.sync_windows_lockscreen,
