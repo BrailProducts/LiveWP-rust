@@ -15,7 +15,7 @@ use wayland_client::{
     },
 };
 
-pub(super) type Target = (WlSurface, WlShm);
+pub type Target = (WlSurface, WlShm);
 
 type ReadPixels = unsafe extern "system" fn(i32, i32, i32, i32, u32, u32, i32, *mut c_void);
 const BUFFERS: usize = 3;
@@ -23,7 +23,7 @@ const GL_BGRA: u32 = 0x80e1;
 const GL_UNSIGNED_BYTE: u32 = 0x1401;
 
 fn render_error(err: impl std::fmt::Display) -> VideoError {
-    VideoError::Render(format!("Plasma video buffers: {err}"))
+    VideoError::Render(format!("Plasma wallpaper buffers: {err}"))
 }
 
 pub(super) fn layout(width: u32, height: u32) -> Result<(i32, i32)> {
@@ -42,9 +42,9 @@ pub(super) fn layout(width: u32, height: u32) -> Result<(i32, i32)> {
     Ok((stride as i32, len as i32))
 }
 
-pub(super) struct Presenter {
+/// A bounded set of packed XRGB frames shared with the wallpaper compositor.
+pub struct ShmBuffers {
     target: Target,
-    read_pixels: ReadPixels,
     pool: SlotPool,
     buffers: Vec<Buffer>,
     width: i32,
@@ -52,18 +52,8 @@ pub(super) struct Presenter {
     bytes: i32,
 }
 
-impl Presenter {
-    pub(super) fn new(
-        target: Target,
-        width: u32,
-        height: u32,
-        egl: &khronos_egl::DynamicInstance<khronos_egl::EGL1_5>,
-    ) -> Result<Self> {
-        let read = egl
-            .get_proc_address("glReadnPixels")
-            .ok_or_else(|| render_error("missing glReadnPixels"))?;
-        // SAFETY: The offscreen context is desktop OpenGL 4.5 or newer.
-        let read_pixels = unsafe { std::mem::transmute::<extern "system" fn(), ReadPixels>(read) };
+impl ShmBuffers {
+    pub fn new(target: Target, width: u32, height: u32) -> Result<Self> {
         let (stride, bytes) = layout(width, height)?;
         let mut pool = SlotPool::new(
             (bytes as usize).next_multiple_of(64) * BUFFERS,
@@ -79,7 +69,6 @@ impl Presenter {
         }
         Ok(Self {
             target,
-            read_pixels,
             pool,
             buffers,
             width: width as i32,
@@ -88,33 +77,24 @@ impl Presenter {
         })
     }
 
-    pub(super) fn target(&self) -> Target {
+    pub fn target(&self) -> Target {
         self.target.clone()
     }
 
     /// Never wait for a hidden desktop to release a buffer or grow the pool.
-    pub(super) fn present(&mut self) -> Result<bool> {
+    pub fn present<E>(
+        &mut self,
+        write: impl FnOnce(&mut [u8]) -> std::result::Result<(), E>,
+    ) -> std::result::Result<bool, E>
+    where
+        E: From<VideoError>,
+    {
         let surface = &self.target.0;
         for buffer in &self.buffers {
             let Some(canvas) = buffer.canvas(&mut self.pool) else {
                 continue;
             };
-            // SAFETY: mpv has returned with the pbuffer current and default GL pack
-            // state. SCTK grants exclusive access until attach. The bounded read
-            // writes at most width * height * 4 bytes, with row zero at the top
-            // because the render call omitted the usual window Y flip.
-            unsafe {
-                (self.read_pixels)(
-                    0,
-                    0,
-                    self.width,
-                    self.height,
-                    GL_BGRA,
-                    GL_UNSIGNED_BYTE,
-                    self.bytes,
-                    canvas.as_mut_ptr().cast(),
-                );
-            }
+            write(canvas)?;
             buffer.attach_to(surface).map_err(render_error)?;
             surface.damage(0, 0, i32::MAX, i32::MAX);
             surface.commit();
@@ -125,6 +105,57 @@ impl Presenter {
             return Ok(true);
         }
         Ok(false)
+    }
+}
+
+pub(super) struct Presenter {
+    frames: ShmBuffers,
+    read_pixels: ReadPixels,
+}
+
+impl Presenter {
+    pub(super) fn new(
+        target: Target,
+        width: u32,
+        height: u32,
+        egl: &khronos_egl::DynamicInstance<khronos_egl::EGL1_5>,
+    ) -> Result<Self> {
+        let read = egl
+            .get_proc_address("glReadnPixels")
+            .ok_or_else(|| render_error("missing glReadnPixels"))?;
+        // SAFETY: The offscreen context is desktop OpenGL 4.5 or newer.
+        let read_pixels = unsafe { std::mem::transmute::<extern "system" fn(), ReadPixels>(read) };
+        Ok(Self {
+            frames: ShmBuffers::new(target, width, height)?,
+            read_pixels,
+        })
+    }
+
+    pub(super) fn target(&self) -> Target {
+        self.frames.target()
+    }
+
+    pub(super) fn present(&mut self) -> Result<bool> {
+        let (width, height, bytes) = (self.frames.width, self.frames.height, self.frames.bytes);
+        self.frames.present(|canvas| {
+            // SAFETY: mpv has returned with the pbuffer current and default GL pack
+            // state. SCTK grants exclusive access until attach. The bounded read
+            // writes at most width * height * 4 bytes, with row zero at the top
+            // because the render call omitted the usual window Y flip.
+            unsafe {
+                (self.read_pixels)(
+                    0,
+                    0,
+                    width,
+                    height,
+                    GL_BGRA,
+                    GL_UNSIGNED_BYTE,
+                    bytes,
+                    canvas.as_mut_ptr().cast(),
+                );
+            }
+            Ok(())
+        })
     }
 }
 
