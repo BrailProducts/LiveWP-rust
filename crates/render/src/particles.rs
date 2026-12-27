@@ -1938,9 +1938,11 @@ impl ParticleLayer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let inst_name = name.clone();
+        let custom_shader = self
+            .custom_shader
+            .as_ref()
+            .map(|cs| cs.clone_for_spawn(gpu, &name, self.max_count));
         let inst = Self {
-            name,
             origin: [0.0; 3],
             scale: [1.0; 3],
             angles: [0.0; 3],
@@ -2004,10 +2006,7 @@ impl ParticleLayer {
             texture: Arc::clone(&self.texture),
             normal_texture: self.normal_texture.clone(),
             refract_bg_texture: self.refract_bg_texture.clone(),
-            custom_shader: self
-                .custom_shader
-                .as_ref()
-                .map(|cs| cs.clone_for_spawn(gpu, &inst_name, self.max_count)),
+            custom_shader,
             last_self_count: Cell::new(0),
             children: self
                 .children
@@ -2016,7 +2015,7 @@ impl ParticleLayer {
                 .map(|(ci, c)| ChildParticleLayer {
                     layer: c.layer.spawn_instance(
                         gpu,
-                        format!("{inst_name}::child{ci}"),
+                        format!("{name}::child{ci}"),
                         spawn_time,
                         seed.wrapping_add(ci as u64 + 1),
                     ),
@@ -2026,6 +2025,7 @@ impl ParticleLayer {
                     last_count: Cell::new(0),
                 })
                 .collect(),
+            name,
         };
         inst.step_once(0.0, None);
         inst
