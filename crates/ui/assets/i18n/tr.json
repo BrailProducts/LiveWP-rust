@@ -244,6 +244,7 @@
   "inspector.deleteTitle": "Duvar kağıdını sil veya kaldır",
   "inspector.positionX": "Yatay konum",
   "inspector.positionY": "Dikey konum",
+  "inspector.zoom": "Yakınlaştırma",
   "inspector.playback": "Oynatma",
   "inspector.playLoop": "Döngü",
   "inspector.playOnce": "Bir kez oynat, son karede kal",

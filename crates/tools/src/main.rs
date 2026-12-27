@@ -1197,6 +1197,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
         flip_x: display_ov.flip_x,
         flip_y: display_ov.flip_y,
         position: (display_ov.position_x, display_ov.position_y),
+        zoom: display_ov.zoom,
         // A video that is to play once must be able to reach its end.
         loop_file: display_ov.stop_after != Some(0),
         d3d11_adapter,

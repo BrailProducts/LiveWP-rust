@@ -2206,6 +2206,7 @@ impl UiApp {
                 flip_y,
                 position_x,
                 position_y,
+                zoom,
                 stop_after,
                 apply_now,
             } => {
@@ -2239,6 +2240,9 @@ impl UiApp {
                 }
                 if let Some(v) = position_y {
                     disp.position_y = v;
+                }
+                if let Some(v) = zoom {
+                    disp.zoom = v;
                 }
                 if let Some(v) = stop_after {
                     // A negative number stands for looping.
@@ -3847,6 +3851,7 @@ impl UiApp {
             item.flip_y = disp.flip_y;
             item.position_x = disp.position_x;
             item.position_y = disp.position_y;
+            item.zoom = disp.zoom;
             item.stop_after = crate::ipc::stop_after_to_ui(disp.stop_after);
         }
     }

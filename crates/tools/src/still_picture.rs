@@ -50,7 +50,8 @@ pub(crate) fn suits(media: &Path, config: &VideoPlayerConfig) -> bool {
     .iter()
     .any(|value| value.abs() > 0.01);
     let centered = config.position == VideoPlayerConfig::default().position;
-    picture && !adjusted && centered && !config.flip_x && !config.flip_y
+    let zoomed = config.zoom > 1.001;
+    picture && !adjusted && centered && !zoomed && !config.flip_x && !config.flip_y
 }
 
 /// The `still-frame <file> --size WxH [--scale MODE]` command: writes the pixels of the picture
@@ -249,5 +250,10 @@ mod tests {
             ..VideoPlayerConfig::default()
         };
         assert!(!suits(Path::new("photo.jpg"), &moved));
+        let closer = VideoPlayerConfig {
+            zoom: 1.5,
+            ..VideoPlayerConfig::default()
+        };
+        assert!(!suits(Path::new("photo.jpg"), &closer));
     }
 }

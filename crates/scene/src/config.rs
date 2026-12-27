@@ -100,6 +100,10 @@ pub struct WallpaperDisplayOverride {
     /// The same from the top (`0.0`) to the bottom (`1.0`).
     #[serde(default = "default_middle")]
     pub position_y: f32,
+    /// How much closer than its alignment puts it the picture is shown: `1.0` (as it is) to
+    /// `3.0`. What this leaves out can be chosen with `position_x` and `position_y`.
+    #[serde(default = "default_one")]
+    pub zoom: f32,
     /// A video stops on its last picture instead of looping: `Some(0)` after playing once,
     /// `Some(n)` after `n` seconds. `None` loops for ever.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,6 +128,7 @@ impl Default for WallpaperDisplayOverride {
             flip_y: false,
             position_x: 0.5,
             position_y: 0.5,
+            zoom: 1.0,
             stop_after: None,
         }
     }
@@ -141,6 +146,7 @@ impl WallpaperDisplayOverride {
         self.gamma = clamp_finite(self.gamma, 0.25, 2.5, 1.0);
         self.position_x = clamp_finite(self.position_x, 0.0, 1.0, 0.5);
         self.position_y = clamp_finite(self.position_y, 0.0, 1.0, 0.5);
+        self.zoom = clamp_finite(self.zoom, 1.0, 3.0, 1.0);
         self.stop_after = self.stop_after.map(|seconds| seconds.min(3600));
     }
 

@@ -244,6 +244,7 @@
   "inspector.deleteTitle": "删除或移除壁纸",
   "inspector.positionX": "水平位置",
   "inspector.positionY": "垂直位置",
+  "inspector.zoom": "缩放",
   "inspector.playback": "播放方式",
   "inspector.playLoop": "循环播放",
   "inspector.playOnce": "播放一次并停在最后一帧",

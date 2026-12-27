@@ -3261,8 +3261,20 @@
         speedVal.textContent = `${Number(speedInp.value).toFixed(2)}×`;
         updateSliderFill(speedInp);
         if (flipRow) flipRow.hidden = wp.wallpaperType === "Live2D";
-        // Only a picture that Cover cuts has a part to choose; web pages lay themselves out.
-        const canPosition = align === "cover" && wp.wallpaperType !== "Web" && wp.wallpaperType !== "Live2D";
+        // Videos, pictures and scenes can be shown closer; web pages lay themselves out.
+        const canZoom = wp.wallpaperType === "Video" || wp.wallpaperType === "Scene";
+        const zoom = canZoom && Number.isFinite(Number(wp.zoom)) ? Number(wp.zoom) : 1;
+        const zoomRow = document.getElementById("wp-zoom-row");
+        const zoomInp = document.getElementById("wp-zoom");
+        if (zoomRow && zoomInp) {
+          zoomRow.hidden = !canZoom;
+          zoomInp.value = String(Math.round(zoom * 100));
+          document.getElementById("wp-zoom-val").textContent = `${zoomInp.value}%`;
+          updateSliderFill(zoomInp);
+        }
+        // Only what Cover cuts, or a zoom leaves out, gives a part to choose.
+        const canPosition = (align === "cover" || zoom > 1)
+          && wp.wallpaperType !== "Web" && wp.wallpaperType !== "Live2D";
         for (const axis of ["x", "y"]) {
           const row = document.getElementById(`wp-position-${axis}-row`);
           const inp = document.getElementById(`wp-position-${axis}`);
@@ -4890,6 +4902,7 @@
         flip_y: Boolean(wpFlipYInp && wpFlipYInp.checked),
         position_x: Number(document.getElementById("wp-position-x").value) / 100,
         position_y: Number(document.getElementById("wp-position-y").value) / 100,
+        zoom: Number(document.getElementById("wp-zoom").value) / 100,
         stop_after: Number(document.getElementById("wp-stop-after").value),
         apply_now: true,
       });
@@ -4907,6 +4920,12 @@
         Number(event.target.value) < 0 || document.documentElement.dataset.platform === "linux";
       pushWallpaperDisplay();
     });
+    const zoomSlider = document.getElementById("wp-zoom");
+    zoomSlider.addEventListener("input", () => {
+      document.getElementById("wp-zoom-val").textContent = `${zoomSlider.value}%`;
+      updateSliderFill(zoomSlider);
+    });
+    zoomSlider.addEventListener("change", pushWallpaperDisplay);
     for (const axis of ["x", "y"]) {
       const inp = document.getElementById(`wp-position-${axis}`);
       inp.addEventListener("input", () => {
