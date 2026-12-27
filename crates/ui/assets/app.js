@@ -557,6 +557,9 @@
     newFolderItems: [],
     /** Card keys picked with Ctrl or Shift, to add to a folder or playlist together. */
     marked: new Set(),
+    /** The user's own keyboard shortcuts, and the one whose keys are being pressed. */
+    shortcuts: [],
+    capturing: null,
     libFilters: {
       audioOnly: false,
       mediaOnly: false,
@@ -765,6 +768,8 @@
         items: [...(f.items || [])],
       }));
       if (!state.folders.some((f) => f.id === state.activeFolderId)) state.activeFolderId = null;
+      state.shortcuts = (state.settings.shortcuts || []).map((s) => ({ ...s }));
+      renderShortcuts();
       state.hideFoldered = !!state.settings.hideFolderedInAll;
       renderFolderBar();
       if (!state.settings.onboardingCompleted && !state.onboarding.autoPrompted) {
@@ -2441,6 +2446,137 @@
     if (nextKey) {
       const newCard = libraryCardCache.get(nextKey);
       if (newCard) newCard.classList.add("is-selected");
+    }
+  }
+
+  const NAMED_KEYS = {
+    33: "PageUp", 34: "PageDown", 35: "End", 36: "Home",
+    37: "Left", 38: "Up", 39: "Right", 40: "Down", 45: "Insert",
+  };
+
+  /** The name `parse_shortcut` knows a key by, from its Windows virtual-key code. */
+  function keyName(code) {
+    if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90)) return String.fromCharCode(code);
+    if (code >= 96 && code <= 105) return `Num${code - 96}`;
+    if (code >= 112 && code <= 135) return `F${code - 111}`;
+    return NAMED_KEYS[code] || null;
+  }
+
+  /** The same rules as `parse_shortcut`: nothing every program needs, and not the app's own. */
+  function shortcutAllowed(e, key) {
+    const modifiers = Number(e.ctrlKey) + Number(e.altKey) + Number(e.shiftKey);
+    if (!e.ctrlKey && !e.altKey) return false;
+    if (key.length === 1 && modifiers < 2) return false;
+    if (e.altKey && !e.ctrlKey && key === "F4") return false;
+    return !(e.ctrlKey && e.altKey && (key === "R" || (!e.shiftKey && ["P", "M", "N"].includes(key))));
+  }
+
+  function saveShortcuts() {
+    post({ cmd: "saveShortcuts", shortcuts: state.shortcuts.filter((s) => s.keys) });
+  }
+
+  function stopCapture() {
+    if (!state.capturing) return;
+    state.capturing = null;
+    // A new row without keys was never a shortcut.
+    state.shortcuts = state.shortcuts.filter((s) => s.keys);
+    renderShortcuts();
+  }
+
+  function captureShortcut(e) {
+    if (!state.capturing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      stopCapture();
+      return;
+    }
+    const key = keyName(e.keyCode);
+    // A modifier on its own, or a key that cannot be used: wait for the next one.
+    if (!key) return;
+    const keys = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", key].filter(Boolean).join("+");
+    if (!shortcutAllowed(e, key)) {
+      showToast("error", t("toast.shortcutRefused", "{keys} can't be used. Use Ctrl or Alt; letters and numbers need a second one.", { keys }));
+      return;
+    }
+    if (state.shortcuts.some((s) => s !== state.capturing && s.keys === keys)) {
+      showToast("error", t("toast.shortcutDuplicate", "{keys} is already one of your shortcuts", { keys }));
+      return;
+    }
+    state.capturing.keys = keys;
+    state.capturing = null;
+    renderShortcuts();
+    saveShortcuts();
+  }
+
+  function renderShortcuts() {
+    const list = document.getElementById("shortcut-list");
+    if (!list) return;
+    // State arrives while keys are awaited; the row being filled in stays.
+    if (state.capturing && !state.shortcuts.includes(state.capturing)) state.shortcuts.push(state.capturing);
+    list.replaceChildren();
+    const select = (options, value, label, onChange) => {
+      const el = document.createElement("select");
+      el.className = "win-select";
+      el.setAttribute("aria-label", label);
+      for (const [optionValue, text] of options) {
+        const option = document.createElement("option");
+        option.value = optionValue;
+        option.textContent = text;
+        el.appendChild(option);
+      }
+      el.value = value;
+      el.addEventListener("change", () => onChange(el.value || null));
+      return el;
+    };
+    for (const shortcut of state.shortcuts) {
+      const row = document.createElement("div");
+      row.className = "shortcut-row";
+      const keys = document.createElement("button");
+      keys.type = "button";
+      keys.className = "win-btn btn-sm shortcut-keys";
+      keys.textContent = state.capturing === shortcut
+        ? t("settings.shortcutPress", "Press the keys\u2026")
+        : shortcut.keys.split("+").join(" + ");
+      keys.addEventListener("click", () => {
+        state.capturing = shortcut;
+        renderShortcuts();
+      });
+      row.appendChild(keys);
+      row.appendChild(select(
+        [
+          ["", t("tray.nextWallpaper", "Next wallpaper")],
+          ["__all__", t("settings.playlists.allWallpapers", "All Wallpapers")],
+          ...state.playlistsDraft.map((p) => [p.id, p.name]),
+        ],
+        shortcut.playlistId || "",
+        t("settings.shortcutAction", "What it does"),
+        (value) => { shortcut.playlistId = value; saveShortcuts(); },
+      ));
+      if (state.monitors.length > 1) {
+        row.appendChild(select(
+          [
+            ["", t("settings.shortcutAllDisplays", "All displays")],
+            ...state.monitors.map((m) => [m.deviceName, m.label]),
+          ],
+          shortcut.monitor || "",
+          t("nav.displays", "Displays"),
+          (value) => { shortcut.monitor = value; saveShortcuts(); },
+        ));
+      }
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "win-btn btn-sm";
+      remove.textContent = "\u00D7";
+      remove.title = t("settings.shortcutRemove", "Remove shortcut");
+      remove.addEventListener("click", () => {
+        state.capturing = null;
+        state.shortcuts = state.shortcuts.filter((s) => s !== shortcut && s.keys);
+        renderShortcuts();
+        saveShortcuts();
+      });
+      row.appendChild(remove);
+      list.appendChild(row);
     }
   }
 
@@ -5433,6 +5569,18 @@
     for (const id of ["set-playlist-interval", "set-playlist-fav", "set-playlist-shuffle", "set-playlist-on-start"]) {
       document.getElementById(id).addEventListener("change", saveRotation);
     }
+
+    document.getElementById("btn-add-shortcut").addEventListener("click", (e) => {
+      e.stopPropagation();
+      stopCapture();
+      state.capturing = { keys: "", playlistId: null, monitor: null };
+      renderShortcuts();
+    });
+    // Ahead of the app's own keys, which must not act on what is being assigned.
+    window.addEventListener("keydown", captureShortcut, true);
+    window.addEventListener("click", (e) => {
+      if (!e.target.closest(".shortcut-row")) stopCapture();
+    });
 
     const startWinToggle = document.getElementById("set-start-windows");
     if (startWinToggle) {

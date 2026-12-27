@@ -242,6 +242,90 @@ impl MonitorPlaylistConfig {
     }
 }
 
+/// Most shortcuts of one's own that are kept.
+const MAX_SHORTCUTS: usize = 32;
+
+/// A keyboard shortcut of the user's own, which shows a playlist or moves on (#275).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Shortcut {
+    /// As [`parse_shortcut`] reads it, such as `Ctrl+Down`.
+    pub keys: String,
+    /// `None` for the next wallpaper, [`MONITOR_PLAYLIST_ALL`] for all wallpapers, else the id of
+    /// the playlist to show.
+    pub playlist_id: Option<String>,
+    /// Device name of the display it is for, `None` for all of them.
+    pub monitor: Option<String>,
+}
+
+/// The keys of a [`Shortcut`], with the Windows virtual-key code of the one that is not a
+/// modifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortcutKeys {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: u32,
+}
+
+/// Reads `Ctrl+Alt+K` and the like. `None` for keys that would take something every program
+/// needs: a shortcut needs Ctrl or Alt, a letter or digit two modifiers (Ctrl+C is copy), and
+/// `Alt+F4` and the app's own `Ctrl+Alt+P`, `M`, `N` and `R` are refused.
+#[must_use]
+pub fn parse_shortcut(text: &str) -> Option<ShortcutKeys> {
+    let (mut ctrl, mut alt, mut shift, mut key) = (false, false, false, None);
+    for part in text.split('+') {
+        let modifier = match part {
+            "Ctrl" => &mut ctrl,
+            "Alt" => &mut alt,
+            "Shift" => &mut shift,
+            _ if key.is_none() => {
+                key = Some((part, virtual_key(part)?));
+                continue;
+            }
+            _ => return None,
+        };
+        if std::mem::replace(modifier, true) {
+            return None;
+        }
+    }
+    let (name, key) = key?;
+    let typed = name.len() == 1;
+    let modifiers = usize::from(ctrl) + usize::from(alt) + usize::from(shift);
+    let own = ctrl && alt && (matches!(name, "R") || (!shift && matches!(name, "P" | "M" | "N")));
+    let taken = own || (alt && !ctrl && name == "F4");
+    (!taken && (ctrl || alt) && (!typed || modifiers >= 2)).then_some(ShortcutKeys {
+        ctrl,
+        alt,
+        shift,
+        key,
+    })
+}
+
+fn virtual_key(name: &str) -> Option<u32> {
+    let one =
+        |byte: u8| (byte.is_ascii_uppercase() || byte.is_ascii_digit()).then_some(u32::from(byte));
+    let numbered = |prefix: &str, first: u32, range: std::ops::RangeInclusive<u32>| {
+        let number: u32 = name.strip_prefix(prefix)?.parse().ok()?;
+        range
+            .contains(&number)
+            .then(|| first + number - range.start())
+    };
+    match name {
+        "PageUp" => Some(0x21),
+        "PageDown" => Some(0x22),
+        "End" => Some(0x23),
+        "Home" => Some(0x24),
+        "Left" => Some(0x25),
+        "Up" => Some(0x26),
+        "Right" => Some(0x27),
+        "Down" => Some(0x28),
+        "Insert" => Some(0x2D),
+        _ if name.len() == 1 => one(name.as_bytes()[0]),
+        _ => numbered("Num", 0x60, 0..=9).or_else(|| numbered("F", 0x70, 1..=24)),
+    }
+}
+
 /// User-defined named wallpaper playlist for automatic rotation and Next Wallpaper shortcuts.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NamedPlaylist {
@@ -515,6 +599,9 @@ pub struct AppSettings {
     /// the files stay where they are and nothing rotates through them.
     #[serde(default)]
     pub library_folders: Vec<NamedPlaylist>,
+    /// Keyboard shortcuts of the user's own, held while global shortcuts are on.
+    #[serde(default)]
+    pub shortcuts: Vec<Shortcut>,
     /// `http://host:port` of the proxy YouTube is reached through, empty for none.
     #[serde(default)]
     pub youtube_proxy: String,
@@ -591,6 +678,7 @@ impl Default for AppSettings {
             wallpaper_display: BTreeMap::new(),
             playlists: Vec::new(),
             library_folders: Vec::new(),
+            shortcuts: Vec::new(),
             youtube_proxy: String::new(),
             playlist_change_on_start: false,
             hide_foldered_in_all: false,
@@ -1103,6 +1191,17 @@ impl AppSettings {
         self.app_rules = clean_rules;
         sanitize_lists(&mut self.playlists);
         sanitize_lists(&mut self.library_folders);
+        let mut seen_keys = std::collections::HashSet::new();
+        let playlists = &self.playlists;
+        self.shortcuts.retain(|shortcut| {
+            // Two ways of writing the same keys count as one.
+            parse_shortcut(&shortcut.keys)
+                .is_some_and(|k| seen_keys.insert((k.ctrl, k.alt, k.shift, k.key)))
+                && shortcut.playlist_id.as_deref().is_none_or(|id| {
+                    id == MONITOR_PLAYLIST_ALL || playlists.iter().any(|p| p.id == id)
+                })
+        });
+        self.shortcuts.truncate(MAX_SHORTCUTS);
         if let Some(ref active_id) = self.active_playlist_id
             && !self.playlists.iter().any(|p| &p.id == active_id)
         {
@@ -1768,5 +1867,64 @@ mod tests {
 
         assert_eq!(cfg.clear_hidden_wallpapers(), 1);
         assert!(!cfg.is_hidden(Path::new(r"C:\Wallpapers\Extra.mp4")));
+    }
+
+    #[test]
+    fn a_shortcut_never_takes_the_keys_every_program_needs() {
+        let keys = parse_shortcut("Ctrl+Down").unwrap();
+        assert_eq!(
+            (keys.ctrl, keys.alt, keys.shift, keys.key),
+            (true, false, false, 0x28)
+        );
+        assert_eq!(parse_shortcut("Ctrl+Alt+K").unwrap().key, u32::from(b'K'));
+        assert_eq!(parse_shortcut("Ctrl+Shift+7").unwrap().key, u32::from(b'7'));
+        assert_eq!(parse_shortcut("Alt+F12").unwrap().key, 0x7B);
+        assert_eq!(parse_shortcut("Ctrl+Num0").unwrap().key, 0x60);
+        for refused in [
+            "Down",
+            "Shift+Left",
+            "Ctrl+C",
+            "Alt+F",
+            "Alt+F4",
+            "Ctrl+Alt+N",
+            "Ctrl+Alt+Shift+R",
+            "Ctrl+Ctrl+Up",
+            "Ctrl+A+B",
+            "Ctrl+Tab",
+            "Ctrl+F25",
+            "Ctrl+",
+            "",
+            "Ctrl+k",
+        ] {
+            assert_eq!(parse_shortcut(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn shortcuts_without_a_use_are_dropped() {
+        let shortcut = |keys: &str, playlist: Option<&str>| Shortcut {
+            keys: keys.into(),
+            playlist_id: playlist.map(Into::into),
+            monitor: None,
+        };
+        let mut settings = AppSettings {
+            playlists: vec![NamedPlaylist {
+                id: "a".into(),
+                name: "A".into(),
+                items: Vec::new(),
+            }],
+            shortcuts: vec![
+                shortcut("Ctrl+Down", Some("a")),
+                shortcut("Ctrl+Down", None),
+                shortcut("Ctrl+Up", Some("deleted")),
+                shortcut("Ctrl+Left", Some(MONITOR_PLAYLIST_ALL)),
+                shortcut("Ctrl+C", None),
+                shortcut("Ctrl+Right", None),
+            ],
+            ..AppSettings::default()
+        };
+        settings.sanitize();
+        let kept: Vec<&str> = settings.shortcuts.iter().map(|s| s.keys.as_str()).collect();
+        assert_eq!(kept, ["Ctrl+Down", "Ctrl+Left", "Ctrl+Right"]);
     }
 }

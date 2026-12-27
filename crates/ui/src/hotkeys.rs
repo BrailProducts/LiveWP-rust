@@ -8,6 +8,8 @@
 //! - `Ctrl+Alt+N` — Next wallpaper (active playlist / favorites / library)
 //! - `Ctrl+Alt+R` — Play again; only taken while a wallpaper is set to stop (#94).
 //!   `Ctrl+Alt+Shift+R` does the same, for when another program holds the first.
+//!
+//! The user's own shortcuts (`frame_scene::Shortcut`) come on top of these.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -32,6 +34,8 @@ const HOTKEY_ID_TOGGLE_MUTE: i32 = 2;
 const HOTKEY_ID_NEXT_WALLPAPER: i32 = 3;
 const HOTKEY_ID_REPLAY: i32 = 4;
 const HOTKEY_ID_REPLAY_SHIFT: i32 = 5;
+/// Ids from here up are the user's own shortcuts, in the order of the settings.
+const HOTKEY_ID_CUSTOM: i32 = 100;
 
 const VK_M: u32 = 0x4D;
 const VK_N: u32 = 0x4E;
@@ -51,6 +55,8 @@ pub enum HotkeyAction {
     NextWallpaper,
     /// `Ctrl+Alt+R`: Play a video that has a limit from the beginning.
     Replay,
+    /// The user's own shortcut with this position in the settings.
+    Custom(usize),
 }
 
 /// RAII manager for global hotkeys owned by a hidden `HWND_MESSAGE` window.
@@ -59,6 +65,8 @@ pub struct GlobalHotkeys {
     hinstance: HINSTANCE,
     class_name_wide: Vec<u16>,
     registered_ids: Vec<i32>,
+    /// The user's own shortcuts as last asked for, which their ids count into.
+    custom: Vec<String>,
     queue: Box<RefCell<VecDeque<HotkeyAction>>>,
 }
 
@@ -146,6 +154,7 @@ impl GlobalHotkeys {
             hinstance,
             class_name_wide,
             registered_ids,
+            custom: Vec::new(),
             queue,
         })
     }
@@ -176,6 +185,52 @@ impl GlobalHotkeys {
                 self.registered_ids.retain(|&id| id != hk_id);
             }
         }
+    }
+
+    /// Holds the user's own shortcuts instead of the ones held before, and returns those that
+    /// another program already has.
+    pub fn set_custom(&mut self, keys: &[String]) -> Vec<String> {
+        for &hk_id in self
+            .registered_ids
+            .iter()
+            .filter(|&&id| id >= HOTKEY_ID_CUSTOM)
+        {
+            // SAFETY: registered on this window below.
+            unsafe {
+                let _ = UnregisterHotKey(Some(self.hwnd), hk_id);
+            }
+        }
+        self.registered_ids.retain(|&id| id < HOTKEY_ID_CUSTOM);
+        self.custom = keys.to_vec();
+        let mut taken = Vec::new();
+        for (hk_id, text) in (HOTKEY_ID_CUSTOM..).zip(keys) {
+            let Some(parsed) = frame_scene::parse_shortcut(text) else {
+                continue;
+            };
+            let mut mods = MOD_NOREPEAT;
+            for (wanted, modifier) in [
+                (parsed.ctrl, MOD_CONTROL),
+                (parsed.alt, MOD_ALT),
+                (parsed.shift, MOD_SHIFT),
+            ] {
+                if wanted {
+                    mods |= modifier;
+                }
+            }
+            // SAFETY: `hwnd` is this thread's window; released above or in `Drop`.
+            if unsafe { RegisterHotKey(Some(self.hwnd), hk_id, mods, parsed.key) }.is_ok() {
+                self.registered_ids.push(hk_id);
+            } else {
+                taken.push(text.clone());
+            }
+        }
+        taken
+    }
+
+    /// The keys of the user's shortcut that [`HotkeyAction::Custom`] counts with `at`.
+    #[must_use]
+    pub fn custom_keys(&self, at: usize) -> Option<&str> {
+        self.custom.get(at).map(String::as_str)
     }
 
     /// Pumps pending `WM_HOTKEY` messages (non-blocking) and drains queued [`HotkeyAction`]s.
@@ -235,6 +290,9 @@ unsafe extern "system" fn hotkey_wnd_proc(
                 HOTKEY_ID_TOGGLE_MUTE => Some(HotkeyAction::ToggleMute),
                 HOTKEY_ID_NEXT_WALLPAPER => Some(HotkeyAction::NextWallpaper),
                 HOTKEY_ID_REPLAY | HOTKEY_ID_REPLAY_SHIFT => Some(HotkeyAction::Replay),
+                id if id >= HOTKEY_ID_CUSTOM => {
+                    Some(HotkeyAction::Custom((id - HOTKEY_ID_CUSTOM) as usize))
+                }
                 _ => None,
             };
             if let Some(act) = action {
@@ -254,6 +312,37 @@ unsafe extern "system" fn hotkey_wnd_proc(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+    #[test]
+    fn own_shortcuts_are_held_reported_as_taken_and_dispatched() {
+        let keys = vec!["Ctrl+Alt+Shift+F23".to_string()];
+        let (Ok(mut first), Ok(mut second)) = (
+            GlobalHotkeys::register_default(),
+            GlobalHotkeys::register_default(),
+        ) else {
+            return;
+        };
+        if !first.set_custom(&keys).is_empty() {
+            return; // another program on this machine has it
+        }
+        assert_eq!(second.set_custom(&keys), keys);
+        // SAFETY: posts to the window `first` owns on this thread, as Windows does for a hotkey.
+        unsafe {
+            PostMessageW(
+                Some(first.hwnd),
+                WM_HOTKEY,
+                WPARAM(HOTKEY_ID_CUSTOM as usize),
+                LPARAM(0),
+            )
+        }
+        .expect("post");
+        assert_eq!(first.poll_actions(), [HotkeyAction::Custom(0)]);
+        assert_eq!(first.custom_keys(0), Some(keys[0].as_str()));
+        // Given up by the first, the keys are free for the second.
+        assert!(first.set_custom(&[]).is_empty());
+        assert!(second.set_custom(&keys).is_empty());
+    }
 
     #[test]
     fn global_hotkeys_register_poll_and_drop_cleanly() {

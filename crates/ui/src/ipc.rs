@@ -177,6 +177,11 @@ pub enum UiRequest {
         #[serde(default)]
         change_on_start: Option<bool>,
     },
+    /// Persist the user's own keyboard shortcuts.
+    SaveShortcuts {
+        /// All of them.
+        shortcuts: Vec<frame_scene::Shortcut>,
+    },
     /// Persist the folders the library is sorted into.
     SaveFolders {
         /// All user-defined folders.
@@ -928,6 +933,8 @@ pub struct UiSettingsDto {
     pub playlists: Vec<NamedPlaylist>,
     /// Folders the library is sorted into.
     pub library_folders: Vec<NamedPlaylist>,
+    /// The user's own keyboard shortcuts.
+    pub shortcuts: Vec<frame_scene::Shortcut>,
     /// Whether "All" leaves out the wallpapers that are in a folder.
     pub hide_foldered_in_all: bool,
     /// Active named playlist ID (if selected).
@@ -1006,6 +1013,7 @@ impl From<&AppSettings> for UiSettingsDto {
             app_rules: s.app_rules.clone(),
             playlists: s.playlists.clone(),
             library_folders: s.library_folders.clone(),
+            shortcuts: s.shortcuts.clone(),
             hide_foldered_in_all: s.hide_foldered_in_all,
             active_playlist_id: s.active_playlist_id.clone(),
             monitor_playlists: s.monitor_playlists.clone(),

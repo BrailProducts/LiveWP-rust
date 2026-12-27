@@ -1009,6 +1009,8 @@ impl UiApp {
                     // The worker rewinds its own player, so nothing on screen blinks (#94).
                     #[cfg(windows)]
                     HotkeyAction::Replay => self.supervisor.replay(),
+                    #[cfg(windows)]
+                    HotkeyAction::Custom(at) => self.run_shortcut(at),
                 }
             }
             // A no to the desktop's shortcut question turns the setting off, which keeps the answer.
@@ -2536,6 +2538,9 @@ impl UiApp {
                 }
                 self.settings.sanitize();
                 let save_res = self.settings.save(&self.config_path);
+                // A deleted playlist takes its shortcuts with it.
+                #[cfg(windows)]
+                self.sync_shortcuts();
                 let toast = match save_res {
                     Ok(()) => Some(UiToast {
                         kind: "ok".into(),
@@ -2545,6 +2550,31 @@ impl UiApp {
                         kind: "error".into(),
                         message: e,
                     }),
+                };
+                self.push_state_to_ui(toast);
+            }
+            UiRequest::SaveShortcuts { shortcuts } => {
+                self.settings.shortcuts = shortcuts;
+                self.settings.sanitize();
+                let save_res = self.settings.save(&self.config_path);
+                #[cfg(windows)]
+                let taken = self.sync_shortcuts();
+                #[cfg(not(windows))]
+                let taken: Vec<String> = Vec::new();
+                let toast = match save_res {
+                    Err(message) => Some(UiToast {
+                        kind: "error".into(),
+                        message,
+                    }),
+                    Ok(()) if !taken.is_empty() => Some(UiToast {
+                        kind: "error".into(),
+                        message: self.tr_ui_fmt(
+                            "toast.shortcutTaken",
+                            "{keys} is already used by another program",
+                            &[("keys", &taken.join(", "))],
+                        ),
+                    }),
+                    Ok(()) => None,
                 };
                 self.push_state_to_ui(toast);
             }
@@ -3941,6 +3971,77 @@ impl UiApp {
         if let Some(hotkeys) = self.hotkeys.as_mut() {
             hotkeys.set_replay(self.settings.has_play_limits());
         }
+        #[cfg(windows)]
+        for keys in self.sync_shortcuts() {
+            tracing::debug!("global hotkey {keys} already in use by another app; skipping");
+        }
+    }
+
+    /// Takes the user's own shortcuts anew and returns those another program has.
+    #[cfg(windows)]
+    fn sync_shortcuts(&mut self) -> Vec<String> {
+        let keys: Vec<String> = self
+            .settings
+            .shortcuts
+            .iter()
+            .map(|s| s.keys.clone())
+            .collect();
+        self.hotkeys
+            .as_mut()
+            .map_or_else(Vec::new, |hotkeys| hotkeys.set_custom(&keys))
+    }
+
+    /// Does what the user's shortcut at `at` is for.
+    #[cfg(windows)]
+    fn run_shortcut(&mut self, at: usize) {
+        let Some(keys) = self.hotkeys.as_ref().and_then(|h| h.custom_keys(at)) else {
+            return;
+        };
+        let Some(shortcut) = self.settings.shortcuts.iter().find(|s| s.keys == keys) else {
+            return;
+        };
+        let shortcut = shortcut.clone();
+        // Cloned and spanned displays always show one wallpaper.
+        let per_monitor = self
+            .settings
+            .display_mode
+            .eq_ignore_ascii_case("per_monitor");
+        let display = shortcut.monitor.filter(|_| per_monitor);
+        if let Some(ref display) = display
+            && !connected_monitors().contains(display)
+        {
+            return;
+        }
+        match (shortcut.playlist_id, display) {
+            (None, None) => self.advance_playlist(),
+            (None, Some(display)) => {
+                self.restart_rotation(&display);
+                self.advance_playlist_for_targets(&[display], true);
+            }
+            (Some(id), None) => {
+                self.show_playlist((id != MONITOR_PLAYLIST_ALL).then_some(id));
+            }
+            (Some(id), Some(display)) => {
+                let interval_minutes = self
+                    .settings
+                    .monitor_playlists
+                    .get(&display)
+                    .and_then(|c| c.interval_minutes);
+                self.settings.set_monitor_playlist(
+                    display.clone(),
+                    frame_scene::MonitorPlaylistConfig {
+                        playlist_id: Some(id),
+                        interval_minutes,
+                    },
+                );
+                self.save_settings();
+                self.restart_rotation(&display);
+                // One before the first, so that the list starts at its beginning.
+                self.playlist_cursors.insert(display.clone(), usize::MAX);
+                self.advance_playlist_for_targets(&[display], true);
+                self.push_state_to_ui(None);
+            }
+        }
     }
 
     fn sync_library_overrides(&mut self) {
@@ -4097,6 +4198,12 @@ impl UiApp {
             return;
         }
         let next = next_playlist_id(self.settings.active_playlist_id.as_deref(), &ids);
+        self.show_playlist(next);
+    }
+
+    /// Makes `next` the playlist of the displays without one of their own (`None` for all
+    /// wallpapers) and shows its first wallpaper.
+    fn show_playlist(&mut self, next: Option<String>) {
         self.settings.active_playlist_id = next.clone();
         self.save_settings();
 
