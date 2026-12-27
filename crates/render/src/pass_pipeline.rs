@@ -2,12 +2,13 @@
 //!
 //! Turning a shader into the machine's own form takes most of a heavy scene's load, one after the
 //! other on one core. The passes are set up as before and only remember how to build their
-//! pipeline; [`compile_all`] then builds them all on a few threads at the end of the load.
+//! pipeline; a [`Compiler`] builds them on a few threads while the load goes on.
 
 use std::num::NonZeroUsize;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::thread::JoinHandle;
 
 /// Four take most of what there is to gain. Eight were hardly faster and, in the heaviest scene
 /// measured, used 130 MB more while loading.
@@ -59,29 +60,84 @@ impl Deref for PassPipeline {
     }
 }
 
-/// Builds every pipeline that is still waiting, and returns when all of them are.
-pub(crate) fn compile_all(pipelines: &[&PassPipeline]) {
-    let threads = std::thread::available_parallelism()
-        .map_or(1, NonZeroUsize::get)
-        .min(MAX_THREADS)
-        .min(pipelines.len());
-    let next = AtomicUsize::new(0);
-    let work = || {
-        while let Some(pipeline) = pipelines.get(next.fetch_add(1, Ordering::Relaxed)) {
+/// Builds pipelines on other threads while the load goes on decoding pictures and reading models,
+/// so that most of the compiling is done by the time the scene is set up.
+pub(crate) struct Compiler {
+    queue: Option<Sender<PassPipeline>>,
+    workers: Vec<JoinHandle<()>>,
+}
+
+impl Compiler {
+    pub(crate) fn start() -> Self {
+        // The loading thread is the fourth, and compiles too once it has nothing else to do.
+        let threads = std::thread::available_parallelism()
+            .map_or(1, NonZeroUsize::get)
+            .min(MAX_THREADS)
+            .saturating_sub(1);
+        let (queue, waiting) = mpsc::channel::<PassPipeline>();
+        let waiting = Arc::new(Mutex::new(waiting));
+        let workers = (0..threads)
+            .map(|_| {
+                let waiting = Arc::clone(&waiting);
+                std::thread::spawn(move || {
+                    loop {
+                        // The lock is let go before the compiling starts.
+                        let next = waiting
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .recv();
+                        let Ok(pipeline) = next else { break };
+                        pipeline.built();
+                    }
+                })
+            })
+            .collect();
+        Self {
+            queue: Some(queue),
+            workers,
+        }
+    }
+
+    /// Has a thread build `pipeline` when one is free.
+    pub(crate) fn add(&self, pipeline: &PassPipeline) {
+        if let Some(queue) = &self.queue {
+            // Without workers nothing takes it, and `finish` builds it.
+            let _ = queue.send(pipeline.clone());
+        }
+    }
+
+    /// Returns when every one of `pipelines` is built.
+    pub(crate) fn finish(&mut self, pipelines: &[&PassPipeline]) {
+        // From the last one back: the workers come from the front.
+        for pipeline in pipelines.iter().rev() {
             pipeline.built();
         }
-    };
-    // This thread is one of them.
-    std::thread::scope(|scope| {
-        for _ in 1..threads {
-            scope.spawn(work);
+        self.stop();
+    }
+
+    fn stop(&mut self) {
+        self.queue = None;
+        for worker in self.workers.drain(..) {
+            // A panic while compiling is raised again, as if it had happened here.
+            if let Err(panic) = worker.join()
+                && !std::thread::panicking()
+            {
+                std::panic::resume_unwind(panic);
+            }
         }
-        work();
-    });
+    }
+}
+
+impl Drop for Compiler {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[cfg(all(test, windows))]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     const SHADER: &str = "
@@ -146,12 +202,14 @@ mod tests {
         let good: Vec<PassPipeline> = (0..9).map(|_| job(&device, "fs", &runs)).collect();
         let bad = job(&device, "missing", &runs);
         let all: Vec<&PassPipeline> = good.iter().chain([&bad]).collect();
-        compile_all(&all);
+        let mut compiler = Compiler::start();
+        all.iter().for_each(|pipeline| compiler.add(pipeline));
+        compiler.finish(&all);
         assert_eq!(runs.load(Ordering::Relaxed), 10);
         assert!(good.iter().all(|pipeline| pipeline.refusal().is_none()));
         assert!(bad.refusal().is_some());
         // Asking again, or through another handle, builds nothing.
-        compile_all(&all);
+        Compiler::start().finish(&all);
         let _: &wgpu::RenderPipeline = &good[0].clone();
         assert_eq!(runs.load(Ordering::Relaxed), 10);
     }

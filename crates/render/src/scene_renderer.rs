@@ -36,7 +36,7 @@ use crate::assets::SceneAssetSource;
 use crate::context::GpuContext;
 use crate::error::{RenderError, Result, SurfaceAcquireFailure};
 use crate::particles::{ParticleFrameContext, ParticleLayer};
-use crate::pass_pipeline::{self, PassPipeline};
+use crate::pass_pipeline::{Compiler, PassPipeline};
 use crate::puppet::PuppetRig;
 use crate::spritesheet::{ShownSize, SpriteSheet, frame_duration};
 use crate::text::TextQuadRenderer;
@@ -12490,6 +12490,7 @@ thread_local! {
         const { RefCell::new(None) };
     /// Passes that the device refused in an earlier try at this load.
     static REFUSED_PIPELINES: RefCell<HashSet<PipelineKey>> = RefCell::default();
+    static COMPILER: RefCell<Option<Compiler>> = const { RefCell::new(None) };
 }
 
 /// While this lives, identical passes built on this thread share one pipeline. Scenes often put
@@ -12500,6 +12501,7 @@ struct SharedPipelines;
 impl SharedPipelines {
     fn begin() -> Self {
         LOAD_PIPELINES.set(Some(HashMap::new()));
+        COMPILER.set(Some(Compiler::start()));
         Self
     }
 
@@ -12510,7 +12512,9 @@ impl SharedPipelines {
                 return Vec::new();
             };
             let waiting: Vec<&PassPipeline> = built.values().map(|b| &b.pipeline).collect();
-            pass_pipeline::compile_all(&waiting);
+            if let Some(mut compiler) = COMPILER.take() {
+                compiler.finish(&waiting);
+            }
             built
                 .iter()
                 .filter_map(|(key, b)| Some((key.clone(), b.pipeline.refusal()?.to_string())))
@@ -12522,6 +12526,7 @@ impl SharedPipelines {
 impl Drop for SharedPipelines {
     fn drop(&mut self) {
         LOAD_PIPELINES.set(None);
+        COMPILER.set(None);
     }
 }
 
@@ -12678,6 +12683,11 @@ fn build_compiled_pass(
     }
 
     if shared.is_none() {
+        COMPILER.with_borrow(|compiler| {
+            if let Some(compiler) = compiler {
+                compiler.add(&pipeline);
+            }
+        });
         LOAD_PIPELINES.with_borrow_mut(|built| {
             if let Some(built) = built {
                 built.insert(
