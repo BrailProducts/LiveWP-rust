@@ -6724,12 +6724,11 @@ impl SceneRenderer {
         self.follow_cursor(Some((norm_x, norm_y)));
         let world = self.cursor_world_pos(norm_x, norm_y);
         self.cursor.borrow_mut().world = world;
-        let pressed = self.cursor.borrow().pressed.clone();
-        let hits = match pressed {
+        let hits = match self.cursor.borrow().pressed.as_ref() {
             // Until the button is released, only the layers where it was pressed are told.
             Some(pressed) => pressed
-                .into_iter()
-                .map(|target| (target, self.point_in_target(target, world)))
+                .iter()
+                .map(|&target| (target, self.point_in_target(target, world)))
                 .collect(),
             None => self.cursor_targets_at(world),
         };
@@ -6747,7 +6746,11 @@ impl SceneRenderer {
         let (left, entered, world) = {
             let mut cursor = self.cursor.borrow_mut();
             cursor.world = world.unwrap_or(cursor.world);
-            let over = hits.iter().map(|(target, _)| *target).collect();
+            let over = hits.iter().map(|(target, _)| *target);
+            if cursor.over.iter().copied().eq(over.clone()) {
+                return;
+            }
+            let over = over.collect();
             let before = std::mem::replace(&mut cursor.over, over);
             let mut entered = hits;
             entered.retain(|(target, _)| !before.contains(target));
