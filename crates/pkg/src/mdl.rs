@@ -1867,8 +1867,8 @@ mod tests {
         let mut out = b"MDMP0001\0".to_vec();
         out.extend_from_slice(&[0; 4]);
         out.extend_from_slice(&1u16.to_le_bytes());
-        out.extend_from_slice(&0x4323_062au32.to_le_bytes());
-        out.extend_from_slice(&127u32.to_le_bytes());
+        out.extend_from_slice(&0x4323_062au32.to_le_bytes()); // reach, as `f32`
+        out.extend_from_slice(&2u32.to_le_bytes()); // slots
         out.extend_from_slice(&[0; 8]);
         out.extend_from_slice(b"Blink\0");
         out.extend_from_slice(&12u32.to_le_bytes());
@@ -1882,7 +1882,8 @@ mod tests {
         assert_eq!(reader.remaining(), 0);
         assert_eq!(morphs.hash, 0x4323_062a);
         assert_eq!(morphs.targets[0].name, "Blink");
-        assert_eq!(morphs.targets[0].offsets, [[0.0; 3], [127.0, -127.0, 0.0]]);
+        let reach = f32::from_bits(0x4323_062a);
+        assert_eq!(morphs.targets[0].offsets, [[0.0; 3], [reach, -reach, 0.0]]);
 
         // Entries are counted from 1; 0 marks a vertex that no target moves.
         let vertices: Vec<u8> = [[5.0, 6.0, 0.0, 0.0], [7.0, 8.0, 0.0, 2.0f32]]
@@ -1928,25 +1929,5 @@ mod tests {
             let mdl = MdlFile::from_bytes(&out).expect("two submeshes");
             assert_eq!(mdl.submeshes[1].material_path, "materials/channels.json");
         }
-    }
-
-    #[test]
-    fn morph_offsets_are_fractions_of_the_reach_of_the_table() {
-        let mut bytes = b"MDMP0001\0".to_vec();
-        bytes.extend_from_slice(&0u32.to_le_bytes()); // end
-        bytes.extend_from_slice(&1u16.to_le_bytes()); // targets
-        bytes.extend_from_slice(&64.0f32.to_le_bytes()); // reach
-        bytes.extend_from_slice(&1299u32.to_le_bytes()); // slots
-        bytes.extend_from_slice(&[0; 8]); // id, unknown
-        bytes.extend_from_slice(b"eye\0");
-        bytes.extend_from_slice(&6u32.to_le_bytes());
-        for value in [i16::MAX, -i16::MAX, 0] {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        bytes.extend_from_slice(&0u32.to_le_bytes()); // opacity
-
-        let morphs = parse_mdmp_section(&mut BinReader::new(&bytes)).expect("morph table");
-        assert_eq!(morphs.hash, 64.0f32.to_bits());
-        assert_eq!(morphs.targets[0].offsets, [[64.0, -64.0, 0.0]]);
     }
 }
