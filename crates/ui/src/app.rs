@@ -54,6 +54,7 @@ use crate::updater::{
     CURRENT_VERSION, UpdateCheckResult, UpdateDownloadProgress, check_for_updates,
     download_msi_with_progress, is_portable_install, launch_detached_msi_upgrade, newest_installer,
 };
+use crate::we_import::{Known, merge, read_lists};
 #[cfg(target_os = "linux")]
 use crate::window::{
     ComApartmentGuard, MemoryUsageLevel, WebViewBuilderCompat as _, WebViewCompat as _,
@@ -1764,6 +1765,89 @@ impl UiApp {
         self.library = items;
     }
 
+    /// Adds the folders and screen playlists of Wallpaper Engine to the ones here, and says what
+    /// came of it.
+    fn import_wallpaper_engine(&mut self) -> UiToast {
+        let toast = |kind: &str, message: String| UiToast {
+            kind: kind.into(),
+            message,
+        };
+        let config =
+            frame_scene::resolve_we_assets_dir(self.settings.we_assets_override.as_deref())
+                .and_then(|assets| Some(assets.parent()?.join("config.json")));
+        let Some(config) = config.filter(|path| path.is_file()) else {
+            return toast(
+                "error",
+                self.tr_ui(
+                    "toast.weImportNotFound",
+                    "Wallpaper Engine's settings were not found",
+                ),
+            );
+        };
+        let user = std::env::var("USERNAME").ok();
+        let lists = std::fs::read_to_string(&config)
+            .map_err(|err| err.to_string())
+            .and_then(|text| read_lists(&text, user.as_deref()));
+        let lists = match lists {
+            Ok(lists) => lists,
+            Err(error) => {
+                tracing::warn!(file = %config.display(), %error, "Wallpaper Engine import failed");
+                return toast(
+                    "error",
+                    self.tr_ui_fmt(
+                        "toast.weImportUnreadable",
+                        "Could not read Wallpaper Engine's settings: {error}",
+                        &[("error", error.as_str())],
+                    ),
+                );
+            }
+        };
+        if lists.folders.is_empty() && lists.playlists.is_empty() {
+            return toast(
+                "info",
+                self.tr_ui(
+                    "toast.weImportNothing",
+                    "Wallpaper Engine has no folders or playlists to import",
+                ),
+            );
+        }
+        // Wallpapers that arrived since the last look count too.
+        self.rescan_library();
+        let library: Vec<Known<'_>> = self
+            .library
+            .iter()
+            .map(|w| Known {
+                id: &w.id,
+                key: &w.norm_key,
+            })
+            .collect();
+        let folders = merge(&mut self.settings.library_folders, &lists.folders, &library);
+        let playlists = merge(&mut self.settings.playlists, &lists.playlists, &library);
+        self.settings.sanitize();
+        self.save_settings();
+        let (folder_count, playlist_count) =
+            (folders.lists.to_string(), playlists.lists.to_string());
+        let mut message = self.tr_ui_fmt(
+            "toast.weImported",
+            "Imported from Wallpaper Engine. Folders: {folders}, playlists: {playlists}",
+            &[
+                ("folders", folder_count.as_str()),
+                ("playlists", playlist_count.as_str()),
+            ],
+        );
+        let missing = folders.missing + playlists.missing;
+        if missing > 0 {
+            let missing = missing.to_string();
+            message.push_str(". ");
+            message.push_str(&self.tr_ui_fmt(
+                "toast.weImportMissing",
+                "Entries whose wallpaper is not in your library: {count}",
+                &[("count", missing.as_str())],
+            ));
+        }
+        toast("ok", message)
+    }
+
     fn find_title_for_path(&self, path: &std::path::Path) -> Option<String> {
         let key = normalize_wallpaper_key(path);
         self.library
@@ -2528,6 +2612,10 @@ impl UiApp {
                         "Hidden from library (restore anytime in Settings)",
                     ),
                 }));
+            }
+            UiRequest::ImportWallpaperEngine => {
+                let toast = self.import_wallpaper_engine();
+                self.push_state_to_ui(Some(toast));
             }
             UiRequest::RestoreHiddenWallpapers => {
                 let restored = self.settings.clear_hidden_wallpapers();

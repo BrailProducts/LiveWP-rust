@@ -5242,6 +5242,7 @@
       });
     }
     document.getElementById("btn-browse-dir").addEventListener("click", () => post({ cmd: "browseFolder", target: "extraDir" }));
+    document.getElementById("btn-we-import").addEventListener("click", () => post({ cmd: "importWallpaperEngine" }));
     const restoreHiddenBtn = document.getElementById("btn-restore-hidden");
     if (restoreHiddenBtn) {
       restoreHiddenBtn.addEventListener("click", () => post({ cmd: "restoreHiddenWallpapers" }));

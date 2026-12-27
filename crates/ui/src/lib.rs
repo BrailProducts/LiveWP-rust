@@ -38,6 +38,8 @@ pub mod trial;
 #[cfg(windows)]
 pub mod update_helper;
 pub mod updater;
+/// Folders and playlists out of Wallpaper Engine.
+pub mod we_import;
 #[cfg(any(windows, target_os = "linux"))]
 #[cfg_attr(target_os = "linux", path = "linux/window.rs")]
 pub mod window;
