@@ -464,7 +464,8 @@ Needs two displays of the same aspect ratio.
 
 ## Energy Saver (#223)
 
-- [ ] With "Pause on battery saver" on, switching Energy saver on in Quick Settings stops the wallpaper within a second, and switching it off resumes it.
+- [ ] With Energy saver on in Quick Settings and default settings, wallpapers keep playing.
+- [ ] Turn on "Pause while Energy Saver is on": the wallpaper stops within a second; switching Energy saver off resumes it.
 
 ## Music background (#219)
 

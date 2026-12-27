@@ -3889,6 +3889,7 @@
     document.getElementById("set-pause-bat").checked = Boolean(state.settings.pauseOnBatterySaver);
     const pauseBatteryEl = document.getElementById("set-pause-battery");
     if (pauseBatteryEl) pauseBatteryEl.checked = Boolean(state.settings.pauseOnBattery);
+    document.getElementById("set-pause-energy").checked = Boolean(state.settings.pauseOnEnergySaver);
     const pauseFreeMemEl = document.getElementById("set-pause-free-mem");
     if (pauseFreeMemEl) pauseFreeMemEl.checked = Boolean(state.settings.pauseFreeMemory);
     document.getElementById("set-wallpaper-cache").checked = Boolean(state.settings.wallpaperCache);
@@ -5237,6 +5238,7 @@
         pause_on_maximized: document.getElementById("set-pause-max").checked,
         pause_on_battery_saver: document.getElementById("set-pause-bat").checked,
         pause_on_battery: document.getElementById("set-pause-battery").checked,
+        pause_on_energy_saver: document.getElementById("set-pause-energy").checked,
         pause_free_memory: Boolean(document.getElementById("set-pause-free-mem") && document.getElementById("set-pause-free-mem").checked),
         wallpaper_cache: document.getElementById("set-wallpaper-cache").checked,
         smooth_transition: document.getElementById("set-smooth-transition").checked,

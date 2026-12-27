@@ -450,6 +450,8 @@
   "settings.openConfigFolder": "Abrir carpeta de configuración",
   "settings.openLogs": "Abrir carpeta de registros",
   "settings.particleDensity": "Densidad de partículas",
+  "settings.pauseEnergySaver": "Pausar con el ahorro de energía activado",
+  "settings.pauseEnergySaverDesc": "Windows 11 puede activar el ahorro de energía por sí solo cuando queda poca batería.",
   "settings.pauseBattery": "Pausar con batería",
   "settings.pauseBatterySaver": "Pausar con ahorro de batería",
   "settings.pauseFreeMemory": "Liberar memoria de GPU al pausar",

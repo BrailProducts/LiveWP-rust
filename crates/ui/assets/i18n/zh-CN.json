@@ -406,6 +406,8 @@
   "settings.openConfigFolder": "打开配置文件夹",
   "settings.openLogs": "打开日志文件夹",
   "settings.particleDensity": "粒子密度",
+  "settings.pauseEnergySaver": "节能模式开启时暂停",
+  "settings.pauseEnergySaverDesc": "电池电量低时，Windows 11 可能会自动开启节能模式。",
   "settings.pauseBattery": "使用电池供电时暂停",
   "settings.pauseBatterySaver": "使用节电模式时暂停",
   "settings.pauseFreeMemory": "暂停时释放显存",

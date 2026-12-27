@@ -406,6 +406,8 @@
   "settings.openConfigFolder": "Yapılandırma Klasörünü Aç",
   "settings.openLogs": "Günlük Klasörünü Aç",
   "settings.particleDensity": "Parçacık Yoğunluğu",
+  "settings.pauseEnergySaver": "Enerji tasarrufu açıkken duraklat",
+  "settings.pauseEnergySaverDesc": "Windows 11, pil azalınca Enerji tasarrufunu kendiliğinden açabilir.",
   "settings.pauseBattery": "Pil gücündeyken duraklat",
   "settings.pauseBatterySaver": "Pil tasarrufu açıkken duraklat",
   "settings.pauseFreeMemory": "Duraklatıldığında VRAM'i serbest bırak",

@@ -377,6 +377,8 @@
   "settings.openConfigFolder": "فتح مجلد الإعدادات",
   "settings.openLogs": "فتح مجلد السجلات",
   "settings.particleDensity": "كثافة الجسيمات",
+  "settings.pauseEnergySaver": "إيقاف مؤقت أثناء تشغيل موفّر الطاقة",
+  "settings.pauseEnergySaverDesc": "قد يشغّل Windows 11 موفّر الطاقة من تلقاء نفسه عند انخفاض البطارية.",
   "settings.pauseBattery": "الإيقاف عند العمل على البطارية",
   "settings.pauseBatterySaver": "الإيقاف في وضع توفير البطارية",
   "settings.pauseFreeMemory": "تحرير ذاكرة الرسوميات عند الإيقاف",

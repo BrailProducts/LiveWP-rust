@@ -2719,6 +2719,7 @@ impl UiApp {
                 pause_on_maximized,
                 pause_on_battery_saver,
                 pause_on_battery,
+                pause_on_energy_saver,
                 pause_free_memory,
                 wallpaper_cache,
                 smooth_transition,
@@ -2787,6 +2788,9 @@ impl UiApp {
                 self.settings.pause_on_battery_saver = pause_on_battery_saver;
                 if let Some(pb) = pause_on_battery {
                     self.settings.pause_on_battery = pb;
+                }
+                if let Some(energy) = pause_on_energy_saver {
+                    self.settings.pause_on_energy_saver = energy;
                 }
                 if let Some(pfm) = pause_free_memory {
                     self.settings.pause_free_memory = pfm;

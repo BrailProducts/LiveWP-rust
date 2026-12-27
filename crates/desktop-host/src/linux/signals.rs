@@ -164,6 +164,7 @@ pub(crate) fn pause_signals(
         // Windows' Battery Saver only engages on battery power; the `power-saver` profile is a
         // lasting choice that also exists on desktops.
         battery_saver_active: system.power_saver && system.on_battery,
+        energy_saver_active: false,
         on_battery_power: system.on_battery,
         exclusive_fullscreen: false,
         foreground_window,
