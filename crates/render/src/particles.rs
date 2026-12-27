@@ -887,12 +887,10 @@ impl ParticleCustomShader {
                             u.name
                                 .strip_prefix("g_")
                                 .or_else(|| u.name.strip_prefix("u_"))
-                                .and_then(|s| {
-                                    let lc = s.to_ascii_lowercase();
-                                    constants
-                                        .iter()
-                                        .find(|(k, _)| k.to_ascii_lowercase() == lc)
-                                        .map(|(_, v)| v)
+                                .and_then(|name| {
+                                    constants.iter().find_map(|(key, value)| {
+                                        key.eq_ignore_ascii_case(name).then_some(value)
+                                    })
                                 })
                         })
                         .or(u.default_value.as_ref());
