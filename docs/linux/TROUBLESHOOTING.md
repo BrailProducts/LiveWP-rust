@@ -36,6 +36,24 @@ The web sandbox protects your computer from web pages. You can run web wallpaper
 starting the app with `FRAME_ALLOW_UNSANDBOXED_WEB=1`, but only do that with wallpapers you
 wrote or fully trust.
 
+## KDE Plasma with an NVIDIA card: Plasma restarts over and over
+
+Some NVIDIA drivers leak one file descriptor for every frame in a program that shows graphics
+buffers, which is what Plasma does with a wallpaper
+([NVIDIA/egl-wayland#196](https://github.com/NVIDIA/egl-wayland/issues/196)). After a minute or so
+`plasmashell` reaches its limit, logs `Too many open files` and restarts.
+
+Until the driver is fixed, turning NVIDIA's explicit sync off for Plasma stops it:
+
+```bash
+mkdir -p ~/.config/systemd/user/plasma-plasmashell.service.d
+printf '[Service]\nEnvironment=__NV_DISABLE_EXPLICIT_SYNC=1\n' > ~/.config/systemd/user/plasma-plasmashell.service.d/nvidia-explicit-sync.conf
+systemctl --user daemon-reload
+systemctl --user restart plasma-plasmashell
+```
+
+If something on the desktop starts to flicker, delete that file and restart Plasma again.
+
 ## Display problems
 
 | Symptom | Cause | Fix |
