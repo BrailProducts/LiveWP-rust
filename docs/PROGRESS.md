@@ -40,6 +40,7 @@
 - **`v2.5.0` Release** — Static Windows desktop wallpaper & lock screen still sync with backup/restore (`#57`), per-wallpaper color & tone controls (saturation, hue, brightness, contrast, gamma — `#11`), native low-power `wgpu` Now Playing / Music wallpaper (`#58`), zero-copy D3D11→D3D12 embedded `.tex` video decode on the drawing GPU (`#70`), zero-copy D3D11 Blt-model presentation (`--presentation blt`, `#30`), full-resolution static texture preservation (`#20`), non-uniform particle sprite scaling & missing-texture attenuation (`#50`), MotionBGs & Wallsflow Discover sources (`#52`), Turkish (`tr`) localization (`#48`), updated Simplified Chinese (`zh-CN`) localization (`#69`), Workshop shader/effect/particle/audio parity fixes (`#49`, `#53`–`#56`, `#59`–`#67`, `#71`), and `mpv` `stop-screensaver=no` display-sleep fix.
 
 ## Completed
+- **Open in Steam (#236)**: the right-click menu of a Workshop wallpaper opens its page in Steam, where it can be unsubscribed. Doing that from here would need Steam's proprietary SDK.
 - **Buttons of scene wallpapers work again (#242)**: cursor events tell scripts which button they are for.
 - **Cameras of 3D scenes move (#243)**: shots written as keyframe curves are played, and a hidden first camera no longer hides the others.
 - **Puppet morphs keep their size (#246)**: the reach of the morph table was read from the wrong field, which tore faces apart on a blink.
