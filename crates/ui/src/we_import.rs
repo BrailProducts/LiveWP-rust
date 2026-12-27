@@ -120,13 +120,26 @@ fn find<'a>(item: &str, library: &'a [Known<'a>]) -> Option<&'a str> {
         return library.iter().find(|w| w.id == item).map(|w| w.key);
     }
     let file = normalize_wallpaper_key(Path::new(item));
-    library
-        .iter()
-        .find(|w| {
-            file.strip_prefix(w.key)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        })
-        .map(|w| w.key)
+    let here = library.iter().find(|w| {
+        file.strip_prefix(w.key)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    });
+    // A Workshop item is the same one wherever Steam keeps it: under Proton its path starts with
+    // a drive letter, and a Steam library can have moved.
+    here.or_else(|| {
+        let id = workshop_id(item)?;
+        library.iter().find(|w| w.id == id)
+    })
+    .map(|w| w.key)
+}
+
+/// The ID of the Workshop item that `path` is in, if it is in one of Wallpaper Engine's.
+fn workshop_id(path: &str) -> Option<&str> {
+    let mut parts = path.split(['/', '\\']);
+    parts.find(|part| *part == "431960")?;
+    parts
+        .next()
+        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Adds `imported` to the lists that are already here. A list of the same name gets the wallpapers
@@ -200,21 +213,20 @@ mod tests {
         "Other": {"general": {"browser": {"folders": [{"title": "Theirs", "items": {"111": 1}}]}}}
     }"#;
 
-    fn library() -> [Known<'static>; 3] {
-        [
-            Known {
-                id: "111",
-                key: "c:/steam/431960/111",
-            },
-            Known {
-                id: "222",
-                key: "c:/steam/431960/222",
-            },
-            Known {
-                id: "22",
-                key: "c:/steam/431960/22",
-            },
-        ]
+    /// The key of a wallpaper's folder as this system writes keys.
+    fn key(id: &str) -> String {
+        normalize_wallpaper_key(Path::new(&format!("C:/Steam/431960/{id}")))
+    }
+
+    fn library(keys: &[String; 3]) -> [Known<'_>; 3] {
+        ["111", "222", "22"].map(|id| Known {
+            id,
+            key: &keys[match id {
+                "111" => 0,
+                "222" => 1,
+                _ => 2,
+            }],
+        })
     }
 
     #[test]
@@ -233,7 +245,8 @@ mod tests {
     #[test]
     fn matches_wallpapers_and_adds_nothing_twice() {
         let lists = read_lists(CONFIG, Some("Someone")).expect("lists");
-        let library = library();
+        let keys = ["111", "222", "22"].map(key);
+        let library = library(&keys);
         let mut folders = vec![NamedPlaylist {
             id: "mine".into(),
             name: "night".into(),
@@ -248,7 +261,7 @@ mod tests {
                 missing: 1
             }
         );
-        assert_eq!(folders[0].items, ["c:/elsewhere", "c:/steam/431960/111"]);
+        assert_eq!(folders[0].items, ["c:/elsewhere".to_string(), key("111")]);
         assert_eq!(folders[1].name, "Night / City");
         assert_eq!(merge(&mut folders, &lists.folders, &library).lists, 0);
         assert_eq!(folders.len(), 2);
@@ -256,10 +269,17 @@ mod tests {
         let mut playlists = Vec::new();
         merge(&mut playlists, &lists.playlists, &library);
         // Files are found by the folder they are in, in the order of the list; `222` is not `22`.
-        assert_eq!(
-            playlists[0].items,
-            ["c:/steam/431960/222", "c:/steam/431960/111"]
-        );
+        assert_eq!(playlists[0].items, [key("222"), key("111")]);
         assert_ne!(playlists[0].id, playlists[1].id);
+    }
+
+    #[test]
+    fn a_workshop_item_is_found_by_its_id_when_steam_keeps_it_elsewhere() {
+        let keys = ["111", "222", "22"].map(key);
+        let library = library(&keys);
+        let moved = "Z:\\home\\me\\steamapps\\workshop\\content\\431960\\222\\scene.pkg";
+        assert_eq!(find(moved, &library), Some(keys[1].as_str()));
+        assert_eq!(find("Z:/431960/333/scene.pkg", &library), None);
+        assert_eq!(find("D:/pictures/111/a.png", &library), None);
     }
 }
