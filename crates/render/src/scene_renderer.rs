@@ -21,9 +21,9 @@ use frame_audio::{
 };
 use frame_pkg::{MdlFile, TEX_FLAG_CLAMP_UVS, TexFile};
 use frame_scene::{
-    CameraPathsFile, DynamicValue, EffectDefinition, MaterialDefinition, MaterialPass,
-    ModelDefinition, SceneDocument, SceneEffect, SceneObject, SceneObjectKind, parse_vec2_str,
-    parse_vec3_str,
+    CameraPathTrack, CameraPathsFile, DynamicValue, EffectDefinition, MaterialDefinition,
+    MaterialPass, ModelDefinition, SceneDocument, SceneEffect, SceneObject, SceneObjectKind,
+    parse_vec2_str, parse_vec3_str,
 };
 use frame_script::{
     CursorEvent, CursorHit, LAYER_KEY_SEPARATOR, SceneScriptEngine, ScriptCamera, ScriptHandle,
@@ -1144,6 +1144,60 @@ struct CompiledCameraKeyframe {
 struct CompiledCameraTrack {
     duration: f32,
     keyframes: Vec<CompiledCameraKeyframe>,
+    curves: Option<CameraCurves>,
+}
+
+/// A shot of the camera as the newer editor writes it: a curve for every value.
+#[derive(Debug, Clone)]
+struct CameraCurves {
+    eye: TimelineTrack,
+    center: TimelineTrack,
+    up: Option<TimelineTrack>,
+    fov: Option<TimelineTrack>,
+}
+
+impl CameraCurves {
+    fn evaluate(&self, time_sec: f32) -> ([f32; 3], [f32; 3], [f32; 3], Option<f32>) {
+        let at = |curve: &TimelineTrack, base: [f32; 3]| {
+            curve.eval_frame(curve.frame_at(time_sec), base)
+        };
+        let up = self
+            .up
+            .as_ref()
+            .map_or([0.0, 1.0, 0.0], |curve| at(curve, [0.0, 1.0, 0.0]));
+        (
+            at(&self.eye, [0.0; 3]),
+            at(&self.center, [0.0; 3]),
+            normalize_vec3(up),
+            self.fov
+                .as_ref()
+                .map(|curve| curve.eval_f32(time_sec, 50.0)),
+        )
+    }
+}
+
+impl CompiledCameraTrack {
+    /// `None` for a shot that is not written as curves.
+    fn from_curves(track: &CameraPathTrack) -> Option<Self> {
+        let timeline = |channels: serde_json::Value| {
+            let mut animation = channels.as_object()?.clone();
+            animation.insert("options".to_string(), track.options.clone());
+            TimelineTrack::from_animation_json(&serde_json::Value::Object(animation))
+        };
+        let eye = timeline(track.eye.clone())?;
+        let center = timeline(track.center.clone())?;
+        let duration = eye.length() / eye.fps();
+        Some(Self {
+            duration: duration.max(1.0 / eye.fps()),
+            keyframes: Vec::new(),
+            curves: Some(CameraCurves {
+                up: timeline(track.up.clone()),
+                fov: timeline(serde_json::json!({ "c0": track.fov })),
+                eye,
+                center,
+            }),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1163,6 +1217,10 @@ impl CompiledCameraPath {
                 continue;
             };
             for tr in parsed.paths {
+                if let Some(track) = CompiledCameraTrack::from_curves(&tr) {
+                    tracks.push(track);
+                    continue;
+                }
                 let mut keyframes: Vec<CompiledCameraKeyframe> = tr
                     .transforms
                     .iter()
@@ -1188,6 +1246,7 @@ impl CompiledCameraPath {
                 tracks.push(CompiledCameraTrack {
                     duration: dur,
                     keyframes,
+                    curves: None,
                 });
             }
         }
@@ -1201,7 +1260,8 @@ impl CompiledCameraPath {
         })
     }
 
-    fn evaluate(&self, time_sec: f32) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    /// Eye, target, up vector and, for curve tracks that have one, field of view.
+    fn evaluate(&self, time_sec: f32) -> ([f32; 3], [f32; 3], [f32; 3], Option<f32>) {
         let mut t = time_sec.rem_euclid(self.total_duration);
         let mut chosen = &self.tracks[0];
         for tr in &self.tracks {
@@ -1211,13 +1271,16 @@ impl CompiledCameraPath {
             }
             t -= tr.duration;
         }
+        if let Some(curves) = &chosen.curves {
+            return curves.evaluate(t);
+        }
         let kfs = &chosen.keyframes;
         if kfs.len() == 1 || t <= kfs[0].timestamp {
-            return (kfs[0].eye, kfs[0].center, normalize_vec3(kfs[0].up));
+            return (kfs[0].eye, kfs[0].center, normalize_vec3(kfs[0].up), None);
         }
         let last = &kfs[kfs.len() - 1];
         if t >= last.timestamp {
-            return (last.eye, last.center, normalize_vec3(last.up));
+            return (last.eye, last.center, normalize_vec3(last.up), None);
         }
         for pair in kfs.windows(2) {
             let (a, b) = (&pair[0], &pair[1]);
@@ -1237,10 +1300,11 @@ impl CompiledCameraPath {
                     lerp3(a.eye, b.eye),
                     lerp3(a.center, b.center),
                     normalize_vec3(lerp3(a.up, b.up)),
+                    None,
                 );
             }
         }
-        (last.eye, last.center, normalize_vec3(last.up))
+        (last.eye, last.center, normalize_vec3(last.up), None)
     }
 }
 
@@ -2921,12 +2985,14 @@ impl SceneRenderer {
                 .unwrap_or((1920, 1080)),
             None => (1920, 1080),
         };
-        let active_cam_obj = doc
-            .objects
-            .iter()
+        let visible_cameras = || {
+            doc.objects
+                .iter()
+                .filter(|o| o.camera.is_some() && obj_is_visible(o, &user_props))
+        };
+        let active_cam_obj = visible_cameras()
             .find(|o| o.camera.as_deref() == Some("default"))
-            .or_else(|| doc.objects.iter().find(|o| o.camera.is_some()))
-            .filter(|o| obj_is_visible(o, &user_props));
+            .or_else(|| visible_cameras().next());
 
         let mut camera_path_files: Vec<String> = Vec::new();
         if let Some(cam_obj) = active_cam_obj
@@ -7382,11 +7448,13 @@ impl SceneRenderer {
                 let ScriptCamera {
                     eye, center, up, ..
                 } = self.static_camera.get();
-                let (act_eye, act_center, act_up) = self
+                let (act_eye, act_center, act_up, path_fov) = self
                     .camera_path
                     .as_ref()
-                    .map_or((eye, center, up), |path| path.evaluate(time_sec));
-                let eff_fov = (fov_deg / self.zoom.get()).clamp(5.0, 160.0).to_radians();
+                    .map_or((eye, center, up, None), |path| path.evaluate(time_sec));
+                let eff_fov = (path_fov.unwrap_or(fov_deg) / self.zoom.get())
+                    .clamp(5.0, 160.0)
+                    .to_radians();
                 let proj = Mat4::perspective_wgpu_rh(eff_fov, view_aspect, near_z, far_z);
                 let view = Mat4::look_at_rh(act_eye, act_center, act_up);
                 persp_cam_frame = Some((proj, act_eye, act_center, act_up));
