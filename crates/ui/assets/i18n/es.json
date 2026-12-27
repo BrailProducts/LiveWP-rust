@@ -237,6 +237,7 @@
   "inspector.openFolderTitle": "Abrir en el Explorador de archivos",
   "inspector.positionX": "Posición horizontal",
   "inspector.positionY": "Posición vertical",
+  "inspector.zoom": "Zoom",
   "inspector.playback": "Reproducción",
   "inspector.playLoop": "En bucle",
   "inspector.playOnce": "Reproducir una vez y quedarse en el último fotograma",

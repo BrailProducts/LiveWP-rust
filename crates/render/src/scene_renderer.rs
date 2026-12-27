@@ -179,6 +179,8 @@ pub struct SceneQualityConfig {
     pub alignment: SceneAlignment,
     /// Which part stays in view when `Cover` cuts the scene, from `0.0` (left or top edge) to `1.0`.
     pub position: [f32; 2],
+    /// How much closer the user wants the scene, on top of its own camera (`1.0` to `3.0`).
+    pub zoom: f32,
     /// Omit `SceneNode::Text` layers during rendering (used for static desktop/lock-screen stills
     /// so clocks, dates, and live readouts do not freeze at capture time).
     pub skip_text: bool,
@@ -197,6 +199,7 @@ impl Default for SceneQualityConfig {
             ssao_enabled: true,
             alignment: SceneAlignment::Cover,
             position: [0.5; 2],
+            zoom: 1.0,
             skip_text: false,
             color: ColorAdjustments::default(),
         }
@@ -221,6 +224,7 @@ impl SceneQualityConfig {
             ssao_enabled: s.ssao_enabled,
             alignment: SceneAlignment::Cover,
             position: [0.5; 2],
+            zoom: 1.0,
             skip_text: false,
             color: ColorAdjustments::default(),
         }
@@ -1316,6 +1320,13 @@ fn normalize_vec3(v: [f32; 3]) -> [f32; 3] {
     } else {
         [0.0, 1.0, 0.0]
     }
+}
+
+/// How far the view can be moved along one side of a scene `whole` units long, of which the
+/// alignment shows `shown`: what `Cover` cuts off, and what the user's `zoom` leaves out.
+fn room_to_move(whole: f32, shown: f32, cover: bool, zoom: f32) -> f32 {
+    let cut = if cover { (whole - shown).max(0.0) } else { 0.0 };
+    cut + shown * (1.0 - 1.0 / zoom)
 }
 
 /// Projection and eye of an orthographic scene that shows `visible` units around `center`.
@@ -2987,6 +2998,8 @@ pub struct SceneRenderer {
     position: [f32; 2],
     /// How far `position` moves the view from the middle, in scene units.
     position_shift: Cell<[f32; 2]>,
+    /// The user's zoom, apart from `zoom`, which the scene's camera and scripts change.
+    user_zoom: f32,
     skip_text: bool,
     camera_mode: SceneCameraMode,
     camera_path: Option<CompiledCameraPath>,
@@ -6246,6 +6259,7 @@ impl SceneRenderer {
             alignment: quality.alignment,
             position: quality.position,
             position_shift: Cell::new([0.0; 2]),
+            user_zoom: quality.zoom.clamp(1.0, 3.0),
             skip_text: quality.skip_text,
             camera_mode,
             camera_path,
@@ -6606,7 +6620,7 @@ impl SceneRenderer {
     /// each frame.
     pub fn fit_effect_targets(&mut self, gpu: &GpuContext, time_sec: f32) {
         self.step_camera_timelines(time_sec, None);
-        let pixels = self.pixels_per_unit * self.zoom.get();
+        let pixels = self.pixels_per_unit * self.zoom.get() * self.user_zoom;
         // Layers that share their images still share them after changing to the same size.
         let mut changed: Vec<[Arc<GpuTexture>; 2]> = Vec::new();
         for node in &mut self.nodes {
@@ -7628,19 +7642,16 @@ impl SceneRenderer {
             SceneAlignment::Stretch => (self.ortho_width, self.ortho_height),
             SceneAlignment::Center => (viewport_width.max(1) as f32, viewport_height.max(1) as f32),
         };
-        // Only what `Cover` cuts off can be brought into view. The scene's Y points up.
+        // Only what `Cover` cuts off, and what the user's zoom leaves out, can be brought into
+        // view. The scene's Y points up.
         let [at_x, at_y] = self.position;
-        self.position_shift
-            .set(if self.alignment == SceneAlignment::Cover {
-                [
-                    (at_x - 0.5) * (self.ortho_width - vis_w).max(0.0),
-                    (0.5 - at_y) * (self.ortho_height - vis_h).max(0.0),
-                ]
-            } else {
-                [0.0; 2]
-            });
-        vis_w /= self.zoom.get();
-        vis_h /= self.zoom.get();
+        let cover = self.alignment == SceneAlignment::Cover;
+        self.position_shift.set([
+            (at_x - 0.5) * room_to_move(self.ortho_width, vis_w, cover, self.user_zoom),
+            (0.5 - at_y) * room_to_move(self.ortho_height, vis_h, cover, self.user_zoom),
+        ]);
+        vis_w /= self.zoom.get() * self.user_zoom;
+        vis_h /= self.zoom.get() * self.user_zoom;
         self.visible_size.set([vis_w, vis_h]);
 
         let [cx, cy] = self.view_center();
@@ -7702,7 +7713,7 @@ impl SceneRenderer {
                     .camera_path
                     .as_ref()
                     .map_or((eye, center, up, None), |path| path.evaluate(time_sec));
-                let eff_fov = (path_fov.unwrap_or(fov_deg) / self.zoom.get())
+                let eff_fov = (path_fov.unwrap_or(fov_deg) / (self.zoom.get() * self.user_zoom))
                     .clamp(5.0, 160.0)
                     .to_radians();
                 let proj = Mat4::perspective_wgpu_rh(eff_fov, view_aspect, near_z, far_z);
@@ -17759,6 +17770,16 @@ void main() {
         assert_eq!(alignment_pivot(None), [0.0, 0.0]);
         assert_eq!(alignment_pivot(Some("bottom")), [0.0, 0.5]);
         assert_eq!(alignment_pivot(Some("top right")), [-0.5, -0.5]);
+    }
+
+    #[test]
+    fn zooming_adds_room_to_move_and_leaves_the_rest_as_it_was() {
+        // As it is: only what `Cover` cuts.
+        assert_eq!(room_to_move(100.0, 80.0, true, 1.0), 20.0);
+        assert_eq!(room_to_move(100.0, 80.0, false, 1.0), 0.0);
+        // Twice as close: half of what was shown is out of view too.
+        assert_eq!(room_to_move(100.0, 80.0, true, 2.0), 60.0);
+        assert_eq!(room_to_move(100.0, 100.0, false, 2.0), 50.0);
     }
 
     #[test]

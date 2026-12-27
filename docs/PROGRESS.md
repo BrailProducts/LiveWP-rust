@@ -41,6 +41,7 @@
 
 ## Completed
 - **Memory after a game changes the display (#199)**: a paused wallpaper drawn again at a new resolution kept the pages it touched (1 MB to 51 MB for a 4K video in the test), because memory was only given back when the pause began. Every wallpaper loop now gives it back again four seconds after a display change.
+- **Zoom (#214)**: videos, pictures and scenes can be shown from 100% to 300%, per wallpaper, with the position sliders choosing what stays in view. Web and Live2D wallpapers have no zoom, as they have no position. Checked by rendering a scene; video zoom goes through mpv's `video-zoom` and has not been looked at on screen.
 - **Scenes load faster**: the pipelines of the effect passes are compiled on up to four threads while the rest of the scene is still loading. On a Ryzen 7 780M with DirectX 12, eight heavy scenes load in 53% less time, on every load, with no cache on disk. Measured side by side, #235 with its shader cache filled saved 48% on the same scenes, from the second load on and with two settings on.
 - **Open in Steam (#236)**: the right-click menu of a Workshop wallpaper opens its page in Steam, where it can be unsubscribed. Doing that from here would need Steam's proprietary SDK.
 - **Buttons of scene wallpapers work again (#242)**: cursor events tell scripts which button they are for.

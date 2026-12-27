@@ -174,6 +174,11 @@ fn configure(handle: &MpvHandle, config: &VideoPlayerConfig) -> Result<()> {
     let scale = config.scale_mode.mpv_properties();
     handle.set_option_string("keepaspect", scale.keepaspect)?;
     handle.set_option_string("panscan", scale.panscan)?;
+    if let Some(zoom) = crate::player::mpv_zoom(config.zoom)
+        && let Err(err) = handle.set_option_string("video-zoom", &zoom)
+    {
+        tracing::debug!(error = %err, "zoom not applied");
+    }
     handle.set_option_string("video-unscaled", scale.video_unscaled)?;
     Ok(())
 }

@@ -221,6 +221,7 @@
   "inspector.deleteTitle": "حذف الخلفية أو إزالتها",
   "inspector.positionX": "الموضع الأفقي",
   "inspector.positionY": "الموضع الرأسي",
+  "inspector.zoom": "تكبير",
   "inspector.playback": "التشغيل",
   "inspector.playLoop": "تكرار",
   "inspector.playOnce": "تشغيل مرة واحدة ثم البقاء على الإطار الأخير",
