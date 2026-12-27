@@ -399,6 +399,13 @@ impl TextQuadRenderer {
             };
             (tw, th)
         };
+        let drop = center_drop(&font.for_text(""), &config);
+        let target_h = if drop > 0.0 {
+            // Only a box tight around its lines grows, evenly, which leaves the text in place.
+            target_h.max(line_h * config.max_rows.unwrap_or(1) as f32 + 2.0 * drop + 8.0)
+        } else {
+            target_h
+        };
         let tex_width = (target_w.ceil() as u32).clamp(16, 4096);
         let tex_height = (target_h.ceil() as u32).clamp(16, 2048);
 
@@ -578,7 +585,9 @@ impl TextQuadRenderer {
     #[must_use]
     pub fn text_bounds(&self) -> (f32, f32, f32, f32) {
         let [width, height] = self.text_size.get();
-        self.aligned_bounds(width, height)
+        let (x0, x1, y0, y1) = self.aligned_bounds(width, height);
+        let drop = center_drop(&self.font.for_text(""), &self.config);
+        (x0, x1, y0 - drop, y1 - drop)
     }
 
     fn aligned_bounds(&self, qw: f32, qh: f32) -> (f32, f32, f32, f32) {
@@ -644,7 +653,9 @@ impl TextQuadRenderer {
                 let font = self.font.for_text(text);
                 let (req_w, req_h) = measure_unwrapped_text(&font, &self.config, text);
                 let needed_w = (req_w.ceil() as u32 + 16).clamp(16, 4096);
-                let needed_h = (req_h.ceil() as u32 + 12).clamp(16, 2048);
+                let needed_h = ((req_h + 2.0 * center_drop(&font, &self.config)).ceil() as u32
+                    + 12)
+                    .clamp(16, 2048);
                 if needed_w > res.tex_width || needed_h > res.tex_height {
                     let new_w = res.tex_width.max(needed_w);
                     let new_h = res.tex_height.max(needed_h);
@@ -1050,6 +1061,20 @@ pub(crate) fn append_text_with_fallback(
     }
 }
 
+/// How far below the middle of its line box vertically centered text stands. Wallpaper Engine
+/// centres what is above the baseline, putting the baseline half an ascender under the middle,
+/// where a line box would also count the descender and the line gap. Top and bottom aligned text
+/// is placed by the line box in both.
+fn center_drop(font: &Font, cfg: &TextLayerConfig) -> f32 {
+    if !matches!(cfg.align_v, TextAlignV::Center) {
+        return 0.0;
+    }
+    let px_size = (cfg.point_size * WE_TEXT_PX_PER_PT).clamp(6.0, 1024.0);
+    font.horizontal_line_metrics(px_size).map_or(0.0, |line| {
+        ((line.new_line_size - line.ascent) * 0.5).max(0.0)
+    })
+}
+
 fn measure_unwrapped_text(font: &Font, cfg: &TextLayerConfig, text: &str) -> (f32, f32) {
     let px_size = (cfg.point_size * WE_TEXT_PX_PER_PT).clamp(6.0, 1024.0);
     let settings = LayoutSettings {
@@ -1196,6 +1221,7 @@ fn rasterize_text_rgba_tinted(
         append_text_with_fallback(&mut layout, &fonts, &trimmed, px_size);
     }
 
+    let drop = center_drop(font, cfg);
     let coverage_gamma = &*COVERAGE_GAMMA;
     for glyph in layout.glyphs() {
         if glyph.width == 0 || glyph.height == 0 {
@@ -1204,7 +1230,7 @@ fn rasterize_text_rgba_tinted(
         let raster_font = fonts.get(glyph.font_index).copied().unwrap_or(font);
         let (metrics, bitmap) = raster_font.rasterize_indexed(glyph.key.glyph_index, glyph.key.px);
         let gx = glyph.x.round() as i32;
-        let gy = glyph.y.round() as i32;
+        let gy = (glyph.y + drop).round() as i32;
 
         for row in 0..metrics.height {
             let py = gy + row as i32;
@@ -1257,13 +1283,34 @@ pub(crate) fn load_system_font_candidates(candidates: &[&str]) -> Option<Vec<u8>
     None
 }
 
+/// The file in the Windows font folder for `name`. Scenes name an installed font as
+/// `systemfont_consolas`, after the family and not after its file; other names are file names.
+#[cfg(not(target_os = "linux"))]
+fn windows_font_file(name: &str) -> String {
+    let Some(family) = name.strip_prefix("systemfont_") else {
+        return name.to_string();
+    };
+    let file = match family {
+        "comicsansms" => "comic.ttf",
+        "consolas" => "consola.ttf",
+        "couriernew" => "cour.ttf",
+        "cambria" => "cambria.ttc",
+        "sansserif" => "micross.ttf",
+        "timesnewroman" => "times.ttf",
+        "trebuchetms" => "trebuc.ttf",
+        other => return format!("{other}.ttf"),
+    };
+    file.to_string()
+}
+
 #[cfg(not(target_os = "linux"))]
 fn load_font_bytes(assets: &SceneAssetSource, font_path: Option<&str>) -> Result<Vec<u8>, String> {
     if let Some(rel) = font_path {
         if let Some(bytes) = assets.read_bytes(rel) {
             return Ok(bytes);
         }
-        if let Some(file_name) = Path::new(rel).file_name() {
+        if let Some(file_name) = Path::new(rel).file_name().and_then(|name| name.to_str()) {
+            let file_name = windows_font_file(file_name);
             let win_candidate = Path::new(r"C:\Windows\Fonts").join(file_name);
             if let Ok(bytes) = std::fs::read(&win_candidate) {
                 return Ok(bytes);

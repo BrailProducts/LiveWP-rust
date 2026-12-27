@@ -3499,6 +3499,9 @@ impl SceneRenderer {
                     .as_ref()
                     .and_then(|d| dynamic_to_bool(d, &user_props))
                     .unwrap_or(true);
+                if visible && obj.kind() == SceneObjectKind::Text {
+                    return text_blend_mode(obj).is_some();
+                }
                 if !visible || obj.kind() != SceneObjectKind::ImageOrModel {
                     return false;
                 }
@@ -4298,7 +4301,15 @@ impl SceneRenderer {
                     .filter(|effect| effect_is_used(effect, &user_props))
                     .collect();
 
-                if !visible_text_effects.is_empty() {
+                let text_blend =
+                    text_blend_mode(obj)
+                        .zip(scene_rt.as_ref())
+                        .and_then(|(mode, scene)| {
+                            layer_blend_shaders(assets, mode, &obj.name)
+                                .map(|shaders| (shaders, Arc::clone(scene)))
+                        });
+                // Effects and blending both work on the text drawn into its own texture.
+                if !visible_text_effects.is_empty() || text_blend.is_some() {
                     // Run an initial `update()` evaluation for scripted effect-bearing Text layers
                     // so dynamic date/clock strings (`| T U E S D A Y |`, `22 DEC 2026`) size the
                     // backing effect texture accurately on frame 0 instead of wrapping inside the
@@ -4390,41 +4401,42 @@ impl SceneRenderer {
                                 )?)
                             };
                             let mut switched_effects = Vec::new();
-                            let (eff_passes, _final_rt, _used_direct) = build_layer_effect_passes(
-                                gpu,
-                                assets,
-                                &obj.name,
-                                &visible_text_effects,
-                                &ping_a,
-                                &ping_b,
-                                opacity_pass.is_none().then_some(&text_tex),
-                                &mut rt_pool,
-                                rt_max_dim,
-                                scene_rt.as_ref(),
-                                (rt_w, rt_h),
-                                PassTarget::SceneOutput,
-                                scene_draw_format,
-                                make_depth_stencil(
-                                    has_depth,
+                            let (mut eff_passes, final_rt, _used_direct) =
+                                build_layer_effect_passes(
+                                    gpu,
+                                    assets,
+                                    &obj.name,
+                                    &visible_text_effects,
+                                    &ping_a,
+                                    &ping_b,
+                                    opacity_pass.is_none().then_some(&text_tex),
+                                    &mut rt_pool,
+                                    rt_max_dim,
+                                    scene_rt.as_ref(),
+                                    (rt_w, rt_h),
+                                    PassTarget::SceneOutput,
+                                    scene_draw_format,
+                                    make_depth_stencil(
+                                        has_depth,
+                                        false,
+                                        wgpu::CompareFunction::LessEqual,
+                                    ),
+                                    Some("translucent"),
                                     false,
-                                    wgpu::CompareFunction::LessEqual,
-                                ),
-                                Some("translucent"),
-                                false,
-                                false,
-                                &user_props,
-                                &doc.objects,
-                                (ortho_w, ortho_h),
-                                &eff_layer_info,
-                                &scripted_timelines,
-                                &mut script_engine,
-                                &mut tex_cache,
-                                &fallback_white,
-                                max_uncompressed_tex_dim,
-                                &mut switched_effects,
-                                &mut stats,
-                            );
-                            if !eff_passes.is_empty() {
+                                    text_blend.is_some(),
+                                    &user_props,
+                                    &doc.objects,
+                                    (ortho_w, ortho_h),
+                                    &eff_layer_info,
+                                    &scripted_timelines,
+                                    &mut script_engine,
+                                    &mut tex_cache,
+                                    &fallback_white,
+                                    max_uncompressed_tex_dim,
+                                    &mut switched_effects,
+                                    &mut stats,
+                                );
+                            if !eff_passes.is_empty() || text_blend.is_some() {
                                 let quad_verts = build_quad_from_bounds(x0, x1, y0, y1, [1.0, 1.0]);
                                 let vertex_buffer =
                                     gpu.device().create_buffer(&wgpu::BufferDescriptor {
@@ -4451,6 +4463,32 @@ impl SceneRenderer {
                                     color,
                                     alpha,
                                 );
+                                if let Some(((vs_meta, fs_meta), scene)) = text_blend {
+                                    let source = if !eff_passes.is_empty() {
+                                        final_rt
+                                    } else if opacity_pass.is_some() {
+                                        Arc::clone(&ping_a)
+                                    } else {
+                                        Arc::clone(&text_tex)
+                                    };
+                                    eff_passes.push(build_layer_blend_pass(
+                                        gpu,
+                                        &mut rt_pool,
+                                        &obj.name,
+                                        vs_meta,
+                                        fs_meta,
+                                        source,
+                                        scene,
+                                        scene_draw_format,
+                                        make_depth_stencil(
+                                            has_depth,
+                                            false,
+                                            wgpu::CompareFunction::Always,
+                                        ),
+                                        PassGeometry::LayerQuadUnpadded,
+                                        &fallback_white,
+                                    )?);
+                                }
                                 stats.texts_loaded += 1;
                                 node_doc_indices.push(doc_layer_idx);
                                 node_obj_indices.push(idx);
@@ -5043,16 +5081,8 @@ impl SceneRenderer {
                 .filter(|_| !has_puppet && composite_source.is_none())
                 .zip(scene_rt.as_ref())
                 .and_then(|(mode, scene)| {
-                    let combos = BTreeMap::from([("BLENDMODE".to_string(), i64::from(mode))]);
-                    translate_we_shader_pair(
-                        LAYER_BLEND_VERT_WE,
-                        LAYER_BLEND_FRAG_WE,
-                        &combos,
-                        |inc| assets.read_shader_include(inc),
-                    )
-                    .map(|shaders| (shaders, Arc::clone(scene)))
-                    .map_err(|err| tracing::warn!(layer = %obj.name, mode, "blend mode: {err}"))
-                    .ok()
+                    layer_blend_shaders(assets, mode, &obj.name)
+                        .map(|shaders| (shaders, Arc::clone(scene)))
                 });
             // The finished image of a layer that `layer_blend` puts on the scene.
             let mut blend_source: Option<Arc<GpuTexture>> = None;
@@ -5342,33 +5372,21 @@ impl SceneRenderer {
                     )?);
                     ping_a
                 };
-                let (w, h) = scene.texture_size;
-                let below = (0..)
-                    .map(|slot| rt_pool.get_or_alloc(gpu, (w, h), slot))
-                    .find(|rt| !Arc::ptr_eq(rt, &source))
-                    .expect("the pool has a second target");
-                prepared_passes.push(build_compiled_pass(
-                    gpu.device(),
-                    &format!("blend-{}", obj.name),
+                prepared_passes.push(build_layer_blend_pass(
+                    gpu,
+                    &mut rt_pool,
+                    &obj.name,
                     vs_meta,
                     fs_meta,
-                    vec![source, Arc::clone(&below)],
-                    &[],
-                    BTreeMap::new(),
-                    Vec::new(),
-                    Vec::new(),
+                    source,
+                    scene,
                     scene_draw_format,
-                    wgpu::BlendState::REPLACE,
-                    wgpu::ColorWrites::ALL,
                     make_depth_stencil(has_depth, false, wgpu::CompareFunction::Always),
-                    Some("nocull"),
                     if is_fullscreen_compose {
                         PassGeometry::NdcQuad
                     } else {
                         PassGeometry::LayerQuadUnpadded
                     },
-                    PassTarget::SceneOutput,
-                    vec![(scene, below)],
                     &fallback_white,
                 )?);
             }
@@ -8874,6 +8892,10 @@ impl SceneRenderer {
                 || layer.group_hidden
                 || (!layer.fullscreen && !has_effects && layer_alpha <= 1e-4)
             {
+                continue;
+            }
+            // Static stills leave all text out, also the text drawn through a texture.
+            if self.skip_text && layer.text_source.is_some() {
                 continue;
             }
             if let Some((text_renderer, runtime_text)) = &layer.text_source {
@@ -15067,6 +15089,71 @@ fn effective_we_blending(
     }
 }
 
+/// The `colorBlendMode` of a text layer, for the modes that need the shader that reads the scene.
+/// Multiply, screen and additive (2, 7, 31) are left out: Wallpaper Engine shows black text with
+/// mode 31 as black, where adding it would leave nothing.
+fn text_blend_mode(obj: &SceneObject) -> Option<i32> {
+    obj.color_blend_mode
+        .filter(|mode| matches!(mode, 1 | 3..=6 | 8..=30 | 32))
+}
+
+/// The shaders that put a layer on the scene with `mode`; `None` without the stock header.
+fn layer_blend_shaders(
+    assets: &SceneAssetSource,
+    mode: i32,
+    layer: &str,
+) -> Option<(TranslatedShader, TranslatedShader)> {
+    let combos = BTreeMap::from([("BLENDMODE".to_string(), i64::from(mode))]);
+    translate_we_shader_pair(LAYER_BLEND_VERT_WE, LAYER_BLEND_FRAG_WE, &combos, |inc| {
+        assets.read_shader_include(inc)
+    })
+    .map_err(|err| tracing::warn!(layer, mode, "blend mode: {err}"))
+    .ok()
+}
+
+/// The pass that blends the finished image `source` of a layer onto `scene`.
+#[allow(clippy::too_many_arguments)]
+fn build_layer_blend_pass(
+    gpu: &GpuContext,
+    rt_pool: &mut RenderTargetPool,
+    name: &str,
+    vs_meta: TranslatedShader,
+    fs_meta: TranslatedShader,
+    source: Arc<GpuTexture>,
+    scene: Arc<GpuTexture>,
+    scene_format: wgpu::TextureFormat,
+    depth_stencil: Option<wgpu::DepthStencilState>,
+    geometry: PassGeometry,
+    fallback_white: &Arc<GpuTexture>,
+) -> Result<CompiledPass> {
+    // A copy of the scene as it is below the layer, in a target that is not the source.
+    let (w, h) = scene.texture_size;
+    let below = (0..)
+        .map(|slot| rt_pool.get_or_alloc(gpu, (w, h), slot))
+        .find(|rt| !Arc::ptr_eq(rt, &source))
+        .expect("the pool has a second target");
+    build_compiled_pass(
+        gpu.device(),
+        &format!("blend-{name}"),
+        vs_meta,
+        fs_meta,
+        vec![source, Arc::clone(&below)],
+        &[],
+        BTreeMap::new(),
+        Vec::new(),
+        Vec::new(),
+        scene_format,
+        wgpu::BlendState::REPLACE,
+        wgpu::ColorWrites::ALL,
+        depth_stencil,
+        Some("nocull"),
+        geometry,
+        PassTarget::SceneOutput,
+        vec![(scene, below)],
+        fallback_white,
+    )
+}
+
 /// The object's `colorBlendMode` when its layer has to be blended by a shader that reads the scene:
 /// GPU blend states cannot express the mode, or the layer covers the whole scene and would
 /// otherwise replace it. Only multiply (2), screen (7) and additive (31) match Wallpaper Engine as
@@ -17744,6 +17831,21 @@ void main() {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn text_is_blended_by_shader_only_where_no_gpu_state_would_do() {
+        let layer = |mode| {
+            serde_json::from_value::<SceneObject>(serde_json::json!({
+                "name": "Clock", "text": "12:34", "colorBlendMode": mode
+            }))
+            .unwrap()
+        };
+        assert_eq!(text_blend_mode(&layer(25)), Some(25));
+        assert_eq!(text_blend_mode(&layer(18)), Some(18));
+        for mode in [0, 2, 7, 31, 99] {
+            assert_eq!(text_blend_mode(&layer(mode)), None, "{mode}");
+        }
     }
 
     #[test]
