@@ -36,6 +36,7 @@ use crate::assets::SceneAssetSource;
 use crate::context::GpuContext;
 use crate::error::{RenderError, Result, SurfaceAcquireFailure};
 use crate::particles::{ParticleFrameContext, ParticleLayer};
+use crate::pass_pipeline::{self, PassPipeline};
 use crate::puppet::PuppetRig;
 use crate::spritesheet::{ShownSize, SpriteSheet, frame_duration};
 use crate::text::TextQuadRenderer;
@@ -2024,7 +2025,7 @@ struct CoverSlot {
 }
 
 struct CompiledPass {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: PassPipeline,
     vs_uniforms: CompactStageUniforms,
     fs_uniforms: CompactStageUniforms,
     vs_ubo: Option<wgpu::Buffer>,
@@ -3150,7 +3151,29 @@ impl SceneRenderer {
         max_viewport: Option<(u32, u32)>,
         quality: SceneQualityConfig,
     ) -> Result<Self> {
-        let _shared_pipelines = SharedPipelines::begin();
+        REFUSED_PIPELINES.with_borrow_mut(HashSet::clear);
+        loop {
+            let shared = SharedPipelines::begin();
+            let renderer = Self::load_once(gpu, assets, target_format, max_viewport, quality)?;
+            let refused = shared.compile();
+            if refused.is_empty() {
+                return Ok(renderer);
+            }
+            // Loading again without them leaves the scene as if each had failed on its own.
+            for (key, error) in refused {
+                tracing::warn!("a pass is left out: {error}");
+                REFUSED_PIPELINES.with_borrow_mut(|known| known.insert(key));
+            }
+        }
+    }
+
+    fn load_once(
+        gpu: &GpuContext,
+        assets: &SceneAssetSource,
+        target_format: wgpu::TextureFormat,
+        max_viewport: Option<(u32, u32)>,
+        quality: SceneQualityConfig,
+    ) -> Result<Self> {
         let scale_f = f32::from(quality.render_scale_percent.clamp(50, 100)) / 100.0;
         let scaled_viewport = max_viewport.map(|(w, h)| {
             (
@@ -12457,7 +12480,7 @@ type PipelineKey = (String, String, String);
 
 #[derive(Clone)]
 struct BuiltPipeline {
-    pipeline: wgpu::RenderPipeline,
+    pipeline: PassPipeline,
     vs_layout: wgpu::BindGroupLayout,
     fs_layout: wgpu::BindGroupLayout,
 }
@@ -12465,6 +12488,8 @@ struct BuiltPipeline {
 thread_local! {
     static LOAD_PIPELINES: RefCell<Option<HashMap<PipelineKey, BuiltPipeline>>> =
         const { RefCell::new(None) };
+    /// Passes that the device refused in an earlier try at this load.
+    static REFUSED_PIPELINES: RefCell<HashSet<PipelineKey>> = RefCell::default();
 }
 
 /// While this lives, identical passes built on this thread share one pipeline. Scenes often put
@@ -12476,6 +12501,21 @@ impl SharedPipelines {
     fn begin() -> Self {
         LOAD_PIPELINES.set(Some(HashMap::new()));
         Self
+    }
+
+    /// Builds the pipelines of the load and returns those the device refused.
+    fn compile(&self) -> Vec<(PipelineKey, String)> {
+        LOAD_PIPELINES.with_borrow(|built| {
+            let Some(built) = built else {
+                return Vec::new();
+            };
+            let waiting: Vec<&PassPipeline> = built.values().map(|b| &b.pipeline).collect();
+            pass_pipeline::compile_all(&waiting);
+            built
+                .iter()
+                .filter_map(|(key, b)| Some((key.clone(), b.pipeline.refusal()?.to_string())))
+                .collect()
+        })
     }
 }
 
@@ -12518,6 +12558,11 @@ fn build_compiled_pass(
             vs_meta.attribute_locations
         ),
     );
+    if REFUSED_PIPELINES.with_borrow(|refused| refused.contains(&key)) {
+        return Err(RenderError::ShaderCompile(format!(
+            "{label}: the device refused this pass"
+        )));
+    }
     let shared = LOAD_PIPELINES.with_borrow(|built| built.as_ref()?.get(&key).cloned());
 
     let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -12554,66 +12599,82 @@ fn build_compiled_pass(
     let pipeline = match &shared {
         Some(built) => built.pipeline.clone(),
         None => {
-            let vs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(&shader_module_label("vs", label)),
-                source: wgpu::ShaderSource::Wgsl(vs_meta.wgsl.clone().into()),
-            });
-            let fs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(&shader_module_label("fs", label)),
-                source: wgpu::ShaderSource::Wgsl(fs_meta.wgsl.clone().into()),
-            });
+            let device = device.clone();
+            let label = label.to_string();
+            let (vs_wgsl, fs_wgsl) = (vs_meta.wgsl.clone(), fs_meta.wgsl.clone());
+            let attributes = vs_meta.attribute_locations.clone();
+            let (vs_layout, fs_layout) = (vs_layout.clone(), fs_layout.clone());
+            PassPipeline::new(move || {
+                let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                let vs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(&shader_module_label("vs", &label)),
+                    source: wgpu::ShaderSource::Wgsl(vs_wgsl.into()),
+                });
+                let fs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(&shader_module_label("fs", &label)),
+                    source: wgpu::ShaderSource::Wgsl(fs_wgsl.into()),
+                });
 
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(&format!("pl-{label}")),
-                bind_group_layouts: &[Some(&vs_layout), Some(&fs_layout)],
-                immediate_size: 0,
-            });
+                let pipeline_layout =
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(&format!("pl-{label}")),
+                        bind_group_layouts: &[Some(&vs_layout), Some(&fs_layout)],
+                        immediate_size: 0,
+                    });
 
-            let vert_attrs = SceneVertex::build_attributes(&vs_meta.attribute_locations);
-            let vert_layout = wgpu::VertexBufferLayout {
-                array_stride: size_of::<SceneVertex>() as wgpu::BufferAddress,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &vert_attrs,
-            };
+                let vert_attrs = SceneVertex::build_attributes(&attributes);
+                let vert_layout = wgpu::VertexBufferLayout {
+                    array_stride: size_of::<SceneVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &vert_attrs,
+                };
 
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(&format!("rp-{label}")),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &vs_module,
-                    entry_point: Some("main"),
-                    buffers: &[Some(vert_layout)],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &fs_module,
-                    entry_point: Some("main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: target_format,
-                        blend: Some(blend),
-                        write_mask,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode,
-                    unclipped_depth: false,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    conservative: false,
-                },
-                depth_stencil,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
+                let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(&format!("rp-{label}")),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &vs_module,
+                        entry_point: Some("main"),
+                        buffers: &[Some(vert_layout)],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &fs_module,
+                        entry_point: Some("main"),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: target_format,
+                            blend: Some(blend),
+                            write_mask,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                });
+                let refusal = pollster::block_on(scope.pop()).map(|err| err.to_string());
+                (pipeline, refusal)
             })
         }
     };
 
     if let Some(err) = pollster::block_on(error_scope.pop()) {
         return Err(RenderError::ShaderCompile(err.to_string()));
+    }
+    if LOAD_PIPELINES.with_borrow(Option::is_none)
+        && let Some(refusal) = pipeline.refusal()
+    {
+        return Err(RenderError::ShaderCompile(refusal.to_string()));
     }
 
     if shared.is_none() {
