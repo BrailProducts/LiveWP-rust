@@ -193,6 +193,7 @@
   "filter.showOnly": "Показывать только:",
   "filter.type": "Тип",
   "folders.all": "Все",
+  "folders.hideInAll": "Скрывать из «Все» то, что в папках",
   "folders.delete": "Удалить папку",
   "folders.deleteConfirm": "Удалить папку «{name}»? Обои из неё останутся в библиотеке.",
   "folders.name": "Название папки",

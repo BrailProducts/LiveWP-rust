@@ -509,6 +509,9 @@ pub struct AppSettings {
     /// the files stay where they are and nothing rotates through them.
     #[serde(default)]
     pub library_folders: Vec<NamedPlaylist>,
+    /// Leave wallpapers that are in a folder out of the "All" view, as Wallpaper Engine does.
+    #[serde(default)]
+    pub hide_foldered_in_all: bool,
     /// Currently selected named playlist ID used for rotation and Next Wallpaper (if any).
     #[serde(default)]
     pub active_playlist_id: Option<String>,
@@ -576,6 +579,7 @@ impl Default for AppSettings {
             wallpaper_display: BTreeMap::new(),
             playlists: Vec::new(),
             library_folders: Vec::new(),
+            hide_foldered_in_all: false,
             active_playlist_id: None,
             monitor_playlists: BTreeMap::new(),
             music: MusicWallpaperConfig::default(),

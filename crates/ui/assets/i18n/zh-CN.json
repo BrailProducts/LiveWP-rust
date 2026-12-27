@@ -864,6 +864,7 @@
   "settings.singleDecode": "所有屏幕共用一次视频解码（实验性）",
   "settings.singleDecodeDesc": "当所有屏幕播放同一视频时只解码一次，并显示在每个屏幕上。如果某个屏幕一直是黑的，请关闭。",
   "folders.all": "全部",
+  "folders.hideInAll": "在“全部”中隐藏已归入文件夹的壁纸",
   "folders.new": "新建文件夹",
   "folders.name": "文件夹名称",
   "folders.rename": "重命名文件夹",

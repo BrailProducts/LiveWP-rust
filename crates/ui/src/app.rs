@@ -2436,8 +2436,14 @@ impl UiApp {
                 };
                 self.push_state_to_ui(toast);
             }
-            UiRequest::SaveFolders { folders } => {
+            UiRequest::SaveFolders {
+                folders,
+                hide_in_all,
+            } => {
                 self.settings.library_folders = folders;
+                if let Some(hide) = hide_in_all {
+                    self.settings.hide_foldered_in_all = hide;
+                }
                 self.settings.sanitize();
                 let toast = self
                     .settings

@@ -866,6 +866,7 @@
   "settings.singleDecode": "Decodificar el vídeo una vez para todas las pantallas (experimental)",
   "settings.singleDecodeDesc": "Si todas las pantallas muestran el mismo vídeo, se decodifica una vez y se muestra en todas. Desactívalo si una pantalla se queda en negro.",
   "folders.all": "Todo",
+  "folders.hideInAll": "Ocultar en Todo lo que está en carpetas",
   "folders.new": "Nueva carpeta",
   "folders.name": "Nombre de la carpeta",
   "folders.rename": "Cambiar nombre",
