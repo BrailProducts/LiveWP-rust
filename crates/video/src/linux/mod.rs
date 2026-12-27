@@ -153,6 +153,9 @@ fn configure(handle: &MpvHandle, config: &VideoPlayerConfig) -> Result<()> {
     }
     if config.stream_mode {
         crate::stream_options::apply(handle, config.stream_include_audio)?;
+        if let Some(ref proxy) = config.http_proxy {
+            crate::player::use_proxy(handle, proxy)?;
+        }
     }
     for (opt, val) in BACKEND_OPTIONS {
         handle.set_option_string(opt, val)?;

@@ -174,6 +174,13 @@ pub enum UiRequest {
         /// Rotate in random order, when changed.
         #[serde(default)]
         shuffle: Option<bool>,
+        #[serde(default)]
+        change_on_start: Option<bool>,
+    },
+    /// Persist the user's own keyboard shortcuts.
+    SaveShortcuts {
+        /// All of them.
+        shortcuts: Vec<frame_scene::Shortcut>,
     },
     /// Persist the folders the library is sorted into.
     SaveFolders {
@@ -321,6 +328,9 @@ pub enum UiRequest {
         language: Option<String>,
         /// Optional manual WE `assets/` path override.
         we_assets_override: Option<String>,
+        /// Proxy YouTube is reached through, empty for none.
+        #[serde(default)]
+        youtube_proxy: Option<String>,
         /// Extra custom library directories.
         extra_library_dirs: Vec<String>,
     },
@@ -923,6 +933,8 @@ pub struct UiSettingsDto {
     pub playlists: Vec<NamedPlaylist>,
     /// Folders the library is sorted into.
     pub library_folders: Vec<NamedPlaylist>,
+    /// The user's own keyboard shortcuts.
+    pub shortcuts: Vec<frame_scene::Shortcut>,
     /// Whether "All" leaves out the wallpapers that are in a folder.
     pub hide_foldered_in_all: bool,
     /// Active named playlist ID (if selected).
@@ -959,8 +971,12 @@ pub struct UiSettingsDto {
     pub playlist_favorites_only: bool,
     /// Randomize next playlist wallpaper.
     pub playlist_shuffle: bool,
+    /// Change the wallpaper when the app starts.
+    pub playlist_change_on_start: bool,
     /// Optional WE `assets/` path override.
     pub we_assets_override: Option<String>,
+    /// Proxy YouTube is reached through, empty for none.
+    pub youtube_proxy: String,
     /// Custom library folder paths.
     pub extra_library_dirs: Vec<String>,
     /// Built-in Now Playing / Music wallpaper toggles.
@@ -997,6 +1013,7 @@ impl From<&AppSettings> for UiSettingsDto {
             app_rules: s.app_rules.clone(),
             playlists: s.playlists.clone(),
             library_folders: s.library_folders.clone(),
+            shortcuts: s.shortcuts.clone(),
             hide_foldered_in_all: s.hide_foldered_in_all,
             active_playlist_id: s.active_playlist_id.clone(),
             monitor_playlists: s.monitor_playlists.clone(),
@@ -1016,6 +1033,8 @@ impl From<&AppSettings> for UiSettingsDto {
             playlist_interval_minutes: s.playlist_interval_minutes,
             playlist_favorites_only: s.playlist_favorites_only,
             playlist_shuffle: s.playlist_shuffle,
+            playlist_change_on_start: s.playlist_change_on_start,
+            youtube_proxy: s.youtube_proxy.clone(),
             we_assets_override: s
                 .we_assets_override
                 .as_ref()
