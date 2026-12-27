@@ -717,6 +717,7 @@ impl UiApp {
         // Reconcile displayed auto-start toggle with live HKCU Run + StartupApproved state
         // (read-only unless an existing Run entry points to a deleted moved/old `.exe`).
         settings.start_with_windows = crate::autostart::reconcile_autostart_on_launch();
+        crate::youtube::set_proxy(&settings.youtube_proxy);
         let previews = PreviewRegistry::default();
         let language = Arc::new(RwLock::new(settings.language.clone()));
         let supervisor = WallpaperSupervisor::new();
@@ -2851,6 +2852,7 @@ impl UiApp {
                 playlist_shuffle,
                 language,
                 we_assets_override,
+                youtube_proxy,
                 extra_library_dirs,
             } => {
                 let old_extra = self.settings.extra_library_dirs.clone();
@@ -2987,6 +2989,20 @@ impl UiApp {
                 }
                 if let Some(lang) = language {
                     self.settings.language = lang;
+                }
+                if let Some(proxy) = youtube_proxy {
+                    let proxy = proxy.trim();
+                    if proxy.is_empty() || frame_scene::http_proxy(proxy).is_some() {
+                        self.settings.youtube_proxy = proxy.to_string();
+                    } else {
+                        autostart_err = autostart_err.or_else(|| {
+                            Some(self.tr_ui(
+                                "toast.badProxy",
+                                "The proxy must look like http://host:port",
+                            ))
+                        });
+                    }
+                    crate::youtube::set_proxy(&self.settings.youtube_proxy);
                 }
                 self.settings.we_assets_override = we_assets_override
                     .map(|s| s.trim().to_string())

@@ -3949,6 +3949,7 @@
       langSel.value = normalizeLanguage(state.settings.language);
     }
     document.getElementById("set-we-assets").value = state.settings.weAssetsOverride || "";
+    document.getElementById("set-youtube-proxy").value = state.settings.youtubeProxy || "";
     const updDesc = document.getElementById("update-status-desc");
     if (state.updateInfo && !state.updateInfo.error) {
       if (state.updateInfo.updateAvailable) {
@@ -5302,6 +5303,7 @@
         playlist_shuffle: document.getElementById("set-playlist-shuffle").checked,
         language: (document.getElementById("set-language") && document.getElementById("set-language").value) || (state.settings && state.settings.language) || "en",
         we_assets_override: weAssets.length > 0 ? weAssets : null,
+        youtube_proxy: document.getElementById("set-youtube-proxy").value.trim(),
         extra_library_dirs: state.extraDirsDraft,
       });
     });

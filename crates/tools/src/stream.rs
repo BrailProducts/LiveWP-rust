@@ -214,34 +214,45 @@ pub(crate) fn cmd_run_stream(args: &[String]) -> Result<(), String> {
 
     let stop = install_ctrlc_flag()?;
 
+    let saved_settings =
+        AppSettings::load_or_default(&AppSettings::default_path()).unwrap_or_default();
+    let proxy = frame_scene::http_proxy(&saved_settings.youtube_proxy).map(str::to_string);
+
     // Resolve stream URLs ONCE before starting overlap hotswap / creating windows so the
     // previous wallpaper stays visible during yt-dlp resolution. Prefer HLS (`m3u8_native`)
     // to avoid YouTube's TVHTML5 HTTP 403 failures, falling back to HTTPS if needed.
     let mut prefer_hls = true;
-    let mut resolved = match resolve_stream_url(&ytdlp_path, &manifest, &stop, prefer_hls) {
-        Ok(s) => s,
-        // Stopping during the resolve (`SIGTERM`) is a clean exit, not a failure.
-        #[cfg(target_os = "linux")]
-        Err(_) if stop.load(Ordering::Acquire) => return Ok(()),
-        Err(err) if err.kind == ResolveErrorKind::Transient && !stop.load(Ordering::Acquire) => {
-            eprintln!(
-                "HLS resolve failed ({}); retrying with HTTPS fallback.",
-                err.message
-            );
-            prefer_hls = false;
-            match resolve_stream_url(&ytdlp_path, &manifest, &stop, prefer_hls) {
-                Ok(s) => s,
-                #[cfg(target_os = "linux")]
-                Err(_) if stop.load(Ordering::Acquire) => return Ok(()),
-                Err(e) => return Err(e.message),
+    let mut resolved =
+        match resolve_stream_url(&ytdlp_path, &manifest, &stop, prefer_hls, proxy.as_deref()) {
+            Ok(s) => s,
+            // Stopping during the resolve (`SIGTERM`) is a clean exit, not a failure.
+            #[cfg(target_os = "linux")]
+            Err(_) if stop.load(Ordering::Acquire) => return Ok(()),
+            Err(err)
+                if err.kind == ResolveErrorKind::Transient && !stop.load(Ordering::Acquire) =>
+            {
+                eprintln!(
+                    "HLS resolve failed ({}); retrying with HTTPS fallback.",
+                    err.message
+                );
+                prefer_hls = false;
+                match resolve_stream_url(
+                    &ytdlp_path,
+                    &manifest,
+                    &stop,
+                    prefer_hls,
+                    proxy.as_deref(),
+                ) {
+                    Ok(s) => s,
+                    #[cfg(target_os = "linux")]
+                    Err(_) if stop.load(Ordering::Acquire) => return Ok(()),
+                    Err(e) => return Err(e.message),
+                }
             }
-        }
-        Err(err) => return Err(err.message),
-    };
+            Err(err) => return Err(err.message),
+        };
     let mut resolved_at = Instant::now();
 
-    let saved_settings =
-        AppSettings::load_or_default(&AppSettings::default_path()).unwrap_or_default();
     let pause_policy = if has_flag(flag_args, "--no-pause") || synthetic {
         PausePolicy::disabled()
     } else {
@@ -297,6 +308,7 @@ pub(crate) fn cmd_run_stream(args: &[String]) -> Result<(), String> {
         flip_y: display_ov.flip_y,
         position: (display_ov.position_x, display_ov.position_y),
         zoom: display_ov.zoom,
+        http_proxy: proxy.clone(),
         loop_file: !resolved.is_live,
         d3d11_adapter,
         stream_mode: true,
@@ -801,7 +813,7 @@ pub(crate) fn cmd_run_stream(args: &[String]) -> Result<(), String> {
         let retry_ready = next_retry_at.is_none_or(|at| Instant::now() >= at);
         if needs_refresh && !all_paused && retry_ready {
             needs_refresh = false;
-            match resolve_stream_url(&ytdlp_path, &manifest, &stop, prefer_hls) {
+            match resolve_stream_url(&ytdlp_path, &manifest, &stop, prefer_hls, proxy.as_deref()) {
                 Ok(fresh) => {
                     resolved = fresh;
                     resolved_at = Instant::now();
@@ -881,6 +893,7 @@ fn resolve_stream_url(
     manifest: &StreamManifest,
     stop: &Arc<AtomicBool>,
     prefer_hls: bool,
+    proxy: Option<&str>,
 ) -> Result<ResolvedStream, ResolveError> {
     let quality = manifest.parsed_quality();
     let selector = youtube_stream_format_selector_with_protocol(
@@ -894,6 +907,9 @@ fn resolve_stream_url(
     let mut cmd = Command::new(ytdlp_path);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
+    if let Some(proxy) = proxy {
+        cmd.args(["--proxy", proxy]);
+    }
     #[cfg(target_os = "linux")]
     crate::linux::isolate_process_group(&mut cmd);
     cmd.stdin(Stdio::null())
@@ -1245,7 +1261,7 @@ mod tests {
             title: "fake".to_string(),
             channel: String::new(),
         };
-        let mut result = resolve_stream_url(&script, &manifest, stop, true);
+        let mut result = resolve_stream_url(&script, &manifest, stop, true, None);
         // Another test's fork can briefly hold the fresh script open for writing (`ETXTBSY`).
         for _ in 0..20 {
             match &result {
@@ -1253,7 +1269,7 @@ mod tests {
                 _ => break,
             }
             thread::sleep(Duration::from_millis(50));
-            result = resolve_stream_url(&script, &manifest, stop, true);
+            result = resolve_stream_url(&script, &manifest, stop, true, None);
         }
         (dir, result)
     }

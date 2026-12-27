@@ -515,6 +515,9 @@ pub struct AppSettings {
     /// the files stay where they are and nothing rotates through them.
     #[serde(default)]
     pub library_folders: Vec<NamedPlaylist>,
+    /// `http://host:port` of the proxy YouTube is reached through, empty for none.
+    #[serde(default)]
+    pub youtube_proxy: String,
     /// Leave wallpapers that are in a folder out of the "All" view, as Wallpaper Engine does.
     #[serde(default)]
     pub hide_foldered_in_all: bool,
@@ -585,6 +588,7 @@ impl Default for AppSettings {
             wallpaper_display: BTreeMap::new(),
             playlists: Vec::new(),
             library_folders: Vec::new(),
+            youtube_proxy: String::new(),
             hide_foldered_in_all: false,
             active_playlist_id: None,
             monitor_playlists: BTreeMap::new(),

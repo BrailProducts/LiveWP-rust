@@ -321,6 +321,9 @@ pub enum UiRequest {
         language: Option<String>,
         /// Optional manual WE `assets/` path override.
         we_assets_override: Option<String>,
+        /// Proxy YouTube is reached through, empty for none.
+        #[serde(default)]
+        youtube_proxy: Option<String>,
         /// Extra custom library directories.
         extra_library_dirs: Vec<String>,
     },
@@ -961,6 +964,8 @@ pub struct UiSettingsDto {
     pub playlist_shuffle: bool,
     /// Optional WE `assets/` path override.
     pub we_assets_override: Option<String>,
+    /// Proxy YouTube is reached through, empty for none.
+    pub youtube_proxy: String,
     /// Custom library folder paths.
     pub extra_library_dirs: Vec<String>,
     /// Built-in Now Playing / Music wallpaper toggles.
@@ -1016,6 +1021,7 @@ impl From<&AppSettings> for UiSettingsDto {
             playlist_interval_minutes: s.playlist_interval_minutes,
             playlist_favorites_only: s.playlist_favorites_only,
             playlist_shuffle: s.playlist_shuffle,
+            youtube_proxy: s.youtube_proxy.clone(),
             we_assets_override: s
                 .we_assets_override
                 .as_ref()

@@ -65,7 +65,7 @@ pub use stream::{
 };
 pub use youtube::{
     ValidatedYouTubeUrl, YouTubeQuality, build_youtube_folder_slug, find_external_ffmpeg,
-    find_external_ytdlp, is_valid_video_id, parse_and_validate_youtube_url,
+    find_external_ytdlp, http_proxy, is_valid_video_id, parse_and_validate_youtube_url,
 };
 
 /// Returns the crate identifier for smoke testing the workspace layout.
