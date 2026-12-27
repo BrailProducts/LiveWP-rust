@@ -886,5 +886,20 @@
   "yt.upToRes": "تا {height}p",
   "yt.urlLabel": "لینک ویدیوی YouTube",
   "yt.urlPlaceholder": "https://www.youtube.com/watch?v=...  یا  https://youtu.be/...",
-  "yt.working": "در حال انجام…"
+  "yt.working": "در حال انجام…",
+  "ctx.selectedCount": "{count} تصویر زمینه انتخاب شده",
+  "settings.youtubeProxy": "پروکسی برای یوتیوب",
+  "settings.youtubeProxyDesc": "برای افزودن و پخش ویدیوهای یوتیوب استفاده می‌شود. اگر پروکسی ندارید خالی بگذارید.",
+  "toast.badProxy": "نشانی پروکسی باید به شکل http://host:port باشد",
+  "settings.shortcuts": "میانبرهای شما",
+  "settings.shortcutsDesc": "با کلیدهای دلخواه، یک فهرست پخش یا تصویر زمینه بعدی را نشان دهید. برنامه‌های دیگر این کلیدها را دریافت نمی‌کنند.",
+  "settings.shortcutAdd": "افزودن میانبر",
+  "settings.shortcutPress": "کلیدها را فشار دهید…",
+  "settings.shortcutAction": "کارکرد",
+  "settings.shortcutAllDisplays": "همه نمایشگرها",
+  "settings.shortcutRemove": "حذف میانبر",
+  "toast.shortcutRefused": "{keys} قابل استفاده نیست. Ctrl یا Alt را اضافه کنید؛ حروف و اعداد به کلید دومی هم نیاز دارند.",
+  "toast.shortcutDuplicate": "{keys} از قبل یکی از میانبرهای شماست",
+  "toast.shortcutTaken": "{keys} را برنامه دیگری استفاده می‌کند",
+  "settings.changeOnStart": "تغییر هنگام اجرای frame-rust"
 }
