@@ -41,6 +41,7 @@
 
 ## Completed
 - **Scenes load faster**: the pipelines of the effect passes are compiled on up to four threads at the end of the load, where they took most of a heavy scene's load one after the other. On a Ryzen 7 780M with DirectX 12, eight heavy scenes loaded 22 to 52% faster, for every load, without a cache or compiled shaders of our own (the idea behind #235, reached another way).
+- **Open in Steam (#236)**: the right-click menu of a Workshop wallpaper opens its page in Steam, where it can be unsubscribed. Doing that from here would need Steam's proprietary SDK.
 - **Buttons of scene wallpapers work again (#242)**: cursor events tell scripts which button they are for.
 - **Cameras of 3D scenes move (#243)**: shots written as keyframe curves are played, and a hidden first camera no longer hides the others.
 - **Puppet morphs keep their size (#246)**: the reach of the morph table was read from the wrong field, which tore faces apart on a blink.

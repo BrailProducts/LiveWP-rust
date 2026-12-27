@@ -3067,6 +3067,8 @@
       ? t("inspector.removeFavorite", "Remove from Favorites")
       : t("inspector.addFavorite", "Add to Favorites");
     document.getElementById("ctx-remove-btn").hidden = !wp.isImported;
+    // Subscribing and unsubscribing are Steam's: this opens the item where that is done.
+    document.getElementById("ctx-steam-btn").hidden = !(wp.source === "Workshop" && /^\d+$/.test(wp.id || ""));
     const delBtn = document.getElementById("ctx-delete-btn");
     if (delBtn) delBtn.hidden = !wp.isDeletable;
     const hideBtn = document.getElementById("ctx-hide-btn");
@@ -4604,6 +4606,8 @@
         post({ cmd: "toggleFavorite", path: wp.path });
       } else if (action === "openFolder") {
         post({ cmd: "openFolder", path: wp.path });
+      } else if (action === "openInSteam") {
+        post({ cmd: "openExternalUrl", url: `steam://url/CommunityFilePage/${wp.id}` });
       } else if (action === "copyId") {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(wp.id).then(() => showToast("info", t("toast.copiedId", "Copied ID: {id}", { id: wp.id })));
