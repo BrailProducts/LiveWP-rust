@@ -390,10 +390,12 @@ impl DesktopHost {
             ..HostFrameEvents::default()
         };
 
+        // The new desktop may not be there yet at `TaskbarCreated`, so lost windows are retried.
         if !self.config.synthetic_host
-            && self.flags.explorer_restarted.swap(false, Ordering::AcqRel)
+            && (self.flags.explorer_restarted.swap(false, Ordering::AcqRel)
+                || (check_pause_now && !self.windows.iter().all(WallpaperWindow::exists)))
         {
-            tracing::info!("Explorer restart detected (TaskbarCreated); re-embedding monitors");
+            tracing::info!("Explorer restart detected; re-embedding monitors");
             if let Ok(new_target) = probe_and_prepare_desktop() {
                 out.topology_diff = self.move_to_desktop(new_target);
                 out.explorer_reattached = true;
