@@ -854,6 +854,14 @@ impl UiApp {
         }
         app.rescan_library();
         trim_process_working_set();
+        // Chosen before the resume below, so that the old wallpaper is not loaded first.
+        if app.config.auto_resume
+            && app.settings.playlist_change_on_start
+            && !app.settings.wallpapers_stopped
+            && !app.settings.monitors.is_empty()
+        {
+            app.choose_next_wallpapers(&app.current_rotation_targets(), false);
+        }
         #[cfg(target_os = "linux")]
         {
             app.assignments =
@@ -2510,6 +2518,7 @@ impl UiApp {
                 interval_minutes,
                 favorites_only,
                 shuffle,
+                change_on_start,
             } => {
                 self.settings.playlists = playlists;
                 self.settings.active_playlist_id = active_playlist_id;
@@ -2521,6 +2530,9 @@ impl UiApp {
                 }
                 if let Some(shuffle) = shuffle {
                     self.settings.playlist_shuffle = shuffle;
+                }
+                if let Some(change) = change_on_start {
+                    self.settings.playlist_change_on_start = change;
                 }
                 self.settings.sanitize();
                 let save_res = self.settings.save(&self.config_path);
@@ -4057,12 +4069,17 @@ impl UiApp {
         self.settings.playlist_interval_minutes = mins;
     }
 
-    /// Moves every rotating display on to its next wallpaper (see [`rotation_targets`]).
-    fn advance_playlist(&mut self) {
+    /// The [`rotation_targets`] of the displays attached now.
+    fn current_rotation_targets(&self) -> Vec<String> {
         let connected = enumerate_monitors()
             .ok()
             .map(|ms| ms.into_iter().map(|m| m.device_name).collect());
-        let targets = rotation_targets(&self.settings, connected.as_ref());
+        rotation_targets(&self.settings, connected.as_ref())
+    }
+
+    /// Moves every rotating display on to its next wallpaper (see [`rotation_targets`]).
+    fn advance_playlist(&mut self) {
+        let targets = self.current_rotation_targets();
         let now = Instant::now();
         for t in &targets {
             self.playlist_last_cycles.insert(t.clone(), now);
@@ -4115,15 +4132,27 @@ impl UiApp {
         }));
     }
 
-    /// Moves each display in `targets` to the next wallpaper from its own effective playlist (#78).
-    /// Displays sharing the same playlist still rotate independently and avoid showing duplicates
-    /// across monitors whenever the pool has enough wallpapers.
+    /// Moves each display in `targets` to the next wallpaper from its own effective playlist and
+    /// shows it.
     fn advance_playlist_for_targets(&mut self, targets: &[String], manual_single: bool) {
         if targets.is_empty() || self.library.is_empty() {
             return;
         }
         // "Next wallpaper" moves on from what was there before the trial.
         self.end_trial();
+        let picks = self.choose_next_wallpapers(targets, manual_single);
+        self.show_wallpapers(&picks);
+    }
+
+    /// Assigns each display in `targets` the next wallpaper from its own effective playlist (#78),
+    /// saves that, and returns display, path and title of each. Displays sharing the same playlist
+    /// still rotate independently and avoid showing duplicates across monitors whenever the pool
+    /// has enough wallpapers.
+    fn choose_next_wallpapers(
+        &mut self,
+        targets: &[String],
+        manual_single: bool,
+    ) -> Vec<(String, PathBuf, String)> {
         // Track currently displayed wallpaper keys across monitors so independent displays sharing
         // the same playlist prefer distinct wallpapers whenever possible.
         let mut occupied_by_monitor: BTreeMap<String, String> = self
@@ -4183,9 +4212,7 @@ impl UiApp {
                     .map_or(1u64, |d| (d.as_nanos() / 100) as u64);
                 shuffle_start_index(ticks_100ns, self.shuffle_nonce)
             } else {
-                self.playlist_cursors
-                    .get(target)
-                    .map_or(1, |c| c.wrapping_add(1))
+                ordered_start_index(self.playlist_cursors.get(target).copied(), &keys, &current)
             };
             let Some(pos) = pick_next(&keys, start, &current, &used) else {
                 continue;
@@ -4201,17 +4228,18 @@ impl UiApp {
                 item.title.clone(),
             ));
         }
-        if picks.is_empty() {
-            return;
+        if !picks.is_empty() {
+            for (target, path, _) in &picks {
+                self.assign_wallpaper(target, path.clone());
+            }
+            self.save_settings();
         }
+        picks
+    }
 
-        for (target, path, _) in &picks {
-            self.assign_wallpaper(target, path.clone());
-        }
-        self.save_settings();
-
+    fn show_wallpapers(&mut self, picks: &[(String, PathBuf, String)]) {
         let mut switched: Vec<&str> = Vec::new();
-        for (target, path, title) in &picks {
+        for (target, path, title) in picks {
             match self.supervisor.apply_on_monitor(
                 target,
                 path.clone(),
@@ -4417,6 +4445,19 @@ fn rotation_targets(settings: &AppSettings, connected: Option<&BTreeSet<String>>
         .filter(|k| connected.is_none_or(|c| c.contains(*k)))
         .cloned()
         .collect()
+}
+
+/// Where the search for the next wallpaper of an ordered list begins: after the last pick, or,
+/// without one (as after a start), after what is shown.
+fn ordered_start_index(cursor: Option<usize>, keys: &[&str], current: &str) -> usize {
+    cursor.map_or_else(
+        || {
+            keys.iter()
+                .position(|k| *k == current)
+                .map_or(0, |at| at + 1)
+        },
+        |c| c.wrapping_add(1),
+    )
 }
 
 /// First pool index from `start` (wrapping) that is neither `current` nor already `used` by another
@@ -4652,6 +4693,17 @@ mod tests {
         assert_eq!(pick_next(&keys[..2], 0, "a", &[1]), Some(1));
         assert_eq!(pick_next(&keys[..1], 7, "a", &[0]), Some(0));
         assert_eq!(pick_next(&[], 0, "a", &[]), None);
+    }
+
+    #[test]
+    fn an_ordered_list_goes_on_from_what_is_shown_after_a_start() {
+        let keys = ["a", "b", "c"];
+        let next = |shown| pick_next(&keys, ordered_start_index(None, &keys, shown), shown, &[]);
+        assert_eq!(next("a"), Some(1));
+        assert_eq!(next("b"), Some(2));
+        assert_eq!(next("c"), Some(0));
+        assert_eq!(next("not in the list"), Some(0));
+        assert_eq!(ordered_start_index(Some(usize::MAX), &keys, "b"), 0);
     }
 
     #[test]

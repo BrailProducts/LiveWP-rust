@@ -174,6 +174,8 @@ pub enum UiRequest {
         /// Rotate in random order, when changed.
         #[serde(default)]
         shuffle: Option<bool>,
+        #[serde(default)]
+        change_on_start: Option<bool>,
     },
     /// Persist the folders the library is sorted into.
     SaveFolders {
@@ -962,6 +964,8 @@ pub struct UiSettingsDto {
     pub playlist_favorites_only: bool,
     /// Randomize next playlist wallpaper.
     pub playlist_shuffle: bool,
+    /// Change the wallpaper when the app starts.
+    pub playlist_change_on_start: bool,
     /// Optional WE `assets/` path override.
     pub we_assets_override: Option<String>,
     /// Proxy YouTube is reached through, empty for none.
@@ -1021,6 +1025,7 @@ impl From<&AppSettings> for UiSettingsDto {
             playlist_interval_minutes: s.playlist_interval_minutes,
             playlist_favorites_only: s.playlist_favorites_only,
             playlist_shuffle: s.playlist_shuffle,
+            playlist_change_on_start: s.playlist_change_on_start,
             youtube_proxy: s.youtube_proxy.clone(),
             we_assets_override: s
                 .we_assets_override

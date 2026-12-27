@@ -465,6 +465,7 @@
   "settings.shadow.off": "Kapalı",
   "settings.shadowQuality": "3D Gölge Kalitesi",
   "settings.shuffleOrder": "Karışık sıra",
+  "settings.changeOnStart": "frame-rust açılınca değiştir",
   "settings.ssao": "Ortam Örtmesi (SSAO)",
   "settings.startWindows": "Windows ile başlat",
   "settings.startWindowsDesc": "Oturum açılışında tepsiye küçültülmüş olarak başlat",

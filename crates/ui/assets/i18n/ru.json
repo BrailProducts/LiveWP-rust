@@ -607,6 +607,7 @@
   "settings.shadow.off": "Выкл.",
   "settings.shadowQuality": "Качество 3D-теней",
   "settings.shuffleOrder": "Случайный порядок",
+  "settings.changeOnStart": "Менять при запуске frame-rust",
   "settings.singleDecode": "Декодировать видео один раз для всех дисплеев (экспериментально)",
   "settings.singleDecodeDesc": "Если на всех дисплеях одно и то же видео, оно декодируется один раз и показывается на каждом. Выключите, если какой-то экран остаётся чёрным.",
   "settings.ssao": "Фоновое затенение (SSAO)",

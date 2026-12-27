@@ -436,6 +436,7 @@
   "settings.shadow.off": "متوقفة",
   "settings.shadowQuality": "جودة الظلال ثلاثية الأبعاد",
   "settings.shuffleOrder": "ترتيب عشوائي",
+  "settings.changeOnStart": "تغيير الخلفية عند بدء frame-rust",
   "settings.ssao": "الإطباق المحيطي (SSAO)",
   "settings.startWindows": "التشغيل مع بدء Windows",
   "settings.startWindowsDesc": "البدء مصغّراً في شريط النظام عند تسجيل الدخول",

@@ -3952,7 +3952,7 @@
   // These controls save as soon as they change, so they always show the saved value.
   const INSTANT_SETTINGS = [
     "set-start-windows", "set-active-playlist", "set-playlist-interval", "set-playlist-fav",
-    "set-playlist-shuffle",
+    "set-playlist-shuffle", "set-playlist-on-start",
   ];
 
   function settingsFields() {
@@ -4042,6 +4042,7 @@
     document.getElementById("set-playlist-interval").value = String(state.settings.playlistIntervalMinutes || 0);
     document.getElementById("set-playlist-fav").checked = Boolean(state.settings.playlistFavoritesOnly);
     document.getElementById("set-playlist-shuffle").checked = Boolean(state.settings.playlistShuffle);
+    document.getElementById("set-playlist-on-start").checked = Boolean(state.settings.playlistChangeOnStart);
     const volInp = document.getElementById("set-volume");
     volInp.value = String(state.settings.masterVolume);
     updateSliderFill(volInp);
@@ -4223,6 +4224,7 @@
       interval_minutes: Number(document.getElementById("set-playlist-interval").value) || 0,
       favorites_only: document.getElementById("set-playlist-fav").checked,
       shuffle: document.getElementById("set-playlist-shuffle").checked,
+      change_on_start: document.getElementById("set-playlist-on-start").checked,
     });
   }
 
@@ -5428,7 +5430,7 @@
     document.getElementById("playlists-modal").addEventListener("click", (e) => {
       if (e.target.id === "playlists-modal") setPlaylistsOpen(false);
     });
-    for (const id of ["set-playlist-interval", "set-playlist-fav", "set-playlist-shuffle"]) {
+    for (const id of ["set-playlist-interval", "set-playlist-fav", "set-playlist-shuffle", "set-playlist-on-start"]) {
       document.getElementById(id).addEventListener("change", saveRotation);
     }
 

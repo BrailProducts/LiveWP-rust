@@ -506,6 +506,7 @@
   "settings.shadow.off": "Desactivadas",
   "settings.shadowQuality": "Calidad de sombras 3D",
   "settings.shuffleOrder": "Orden aleatorio",
+  "settings.changeOnStart": "Cambiar al iniciar frame-rust",
   "settings.ssao": "Oclusión ambiental (SSAO)",
   "settings.startWindows": "Iniciar con Windows",
   "settings.startWindowsDesc": "Iniciar minimizado en la bandeja al iniciar sesión",

@@ -518,6 +518,9 @@ pub struct AppSettings {
     /// `http://host:port` of the proxy YouTube is reached through, empty for none.
     #[serde(default)]
     pub youtube_proxy: String,
+    /// Move every rotating display on to its next wallpaper when the app starts.
+    #[serde(default)]
+    pub playlist_change_on_start: bool,
     /// Leave wallpapers that are in a folder out of the "All" view, as Wallpaper Engine does.
     #[serde(default)]
     pub hide_foldered_in_all: bool,
@@ -589,6 +592,7 @@ impl Default for AppSettings {
             playlists: Vec::new(),
             library_folders: Vec::new(),
             youtube_proxy: String::new(),
+            playlist_change_on_start: false,
             hide_foldered_in_all: false,
             active_playlist_id: None,
             monitor_playlists: BTreeMap::new(),
