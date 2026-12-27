@@ -1013,15 +1013,22 @@ fn parse_mdla_section(
     Ok(())
 }
 
-/// Parses an `MDMP####` section: `end: u32`, `target_count: u16`, `hash: u32` and `scale: u32`,
-/// then per target `id: u32`, an unknown `u32`, the name, and two length-prefixed `i16` arrays:
-/// `xyz` offsets as fractions of `scale` model units, and one opacity per vertex.
+/// Parses an `MDMP####` section: `end: u32`, `target_count: u16`, `reach: f32` and
+/// `slot_count: u32`, then per target `id: u32`, an unknown `u32`, the name, and two
+/// length-prefixed `i16` arrays: `xyz` offsets as fractions of `reach` model units, and one opacity
+/// per vertex. Animation clips name the table by the four bytes of `reach`.
 fn parse_mdmp_section(r: &mut BinReader<'_>) -> Result<MdlMorphs> {
     let _tag = r.read_exact(9, "MDMP tag")?;
     let _section_end = r.read_u32("MDMP section_end")?;
     let target_count = r.read_u16("MDMP target_count")?;
     let hash = r.read_u32("MDMP hash")?;
-    let scale = r.read_u32("MDMP scale")? as f32 / f32::from(i16::MAX);
+    let reach = f32::from_bits(hash);
+    let scale = if reach.is_finite() {
+        reach / f32::from(i16::MAX)
+    } else {
+        0.0
+    };
+    let _slot_count = r.read_u32("MDMP slot_count")?;
 
     let mut targets = Vec::new();
     for _ in 0..target_count {
@@ -1921,5 +1928,25 @@ mod tests {
             let mdl = MdlFile::from_bytes(&out).expect("two submeshes");
             assert_eq!(mdl.submeshes[1].material_path, "materials/channels.json");
         }
+    }
+
+    #[test]
+    fn morph_offsets_are_fractions_of_the_reach_of_the_table() {
+        let mut bytes = b"MDMP0001\0".to_vec();
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // end
+        bytes.extend_from_slice(&1u16.to_le_bytes()); // targets
+        bytes.extend_from_slice(&64.0f32.to_le_bytes()); // reach
+        bytes.extend_from_slice(&1299u32.to_le_bytes()); // slots
+        bytes.extend_from_slice(&[0; 8]); // id, unknown
+        bytes.extend_from_slice(b"eye\0");
+        bytes.extend_from_slice(&6u32.to_le_bytes());
+        for value in [i16::MAX, -i16::MAX, 0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // opacity
+
+        let morphs = parse_mdmp_section(&mut BinReader::new(&bytes)).expect("morph table");
+        assert_eq!(morphs.hash, 64.0f32.to_bits());
+        assert_eq!(morphs.targets[0].offsets, [[64.0, -64.0, 0.0]]);
     }
 }
