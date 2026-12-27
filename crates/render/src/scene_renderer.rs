@@ -7182,7 +7182,7 @@ impl SceneRenderer {
             }
             blend_overrides.clear();
             if !puppet_blends.is_empty() {
-                blend_overrides.resize(rig.layer_source_indices().len(), None);
+                blend_overrides.resize(rig.layer_count(), None);
                 for (rig_idx, s) in puppet_blends {
                     if let Some(slot) = blend_overrides.get_mut(*rig_idx) {
                         *slot = Some(s.current.get());
@@ -8699,7 +8699,7 @@ impl SceneRenderer {
                     if !m3d.scripts.puppet_blends.is_empty()
                         && let Some(rig) = &m3d.puppet_rig
                     {
-                        rig_blends.resize(rig.layer_source_indices().len(), None);
+                        rig_blends.resize(rig.layer_count(), None);
                         for (rig_idx, s) in &m3d.scripts.puppet_blends {
                             if let Some(slot) = rig_blends.get_mut(*rig_idx) {
                                 *slot = Some(s.current.get());
@@ -8893,7 +8893,7 @@ impl SceneRenderer {
             if !layer.scripts.puppet_blends.is_empty()
                 && let Some(rig) = &layer.puppet_rig
             {
-                puppet_blend_overrides.resize(rig.layer_source_indices().len(), None);
+                puppet_blend_overrides.resize(rig.layer_count(), None);
                 for (rig_idx, s) in &layer.scripts.puppet_blends {
                     if let Some(slot) = puppet_blend_overrides.get_mut(*rig_idx) {
                         *slot = Some(s.current.get());
@@ -15336,7 +15336,7 @@ fn node_matrix(node: &SceneNode, parallax: ParallaxShift) -> Mat4 {
 fn script_pose(node: &SceneNode, place: Mat4, time_sec: f32) -> Option<ScriptPose<'_>> {
     let rig = node.puppet_rig()?;
     let layer = node.common();
-    let mut blends = vec![None; rig.layer_source_indices().len()];
+    let mut blends = vec![None; rig.layer_count()];
     for (index, blend) in &layer.scripts.puppet_blends {
         if let Some(slot) = blends.get_mut(*index) {
             *slot = Some(blend.current.get());
