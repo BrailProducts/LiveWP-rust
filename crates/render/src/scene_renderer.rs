@@ -1129,12 +1129,93 @@ enum SceneCameraMode {
 
 #[derive(Debug, Clone, Copy)]
 struct SceneLight {
+    kind: LightKind,
     position: [f32; 3],
     angles: [f32; 3],
+    /// Unit vector a spot or directional light shines along.
+    direction: [f32; 3],
+    /// Cosines of the outer and inner half angle of a spot light.
+    cone: [f32; 2],
+    exponent: f32,
     color: [f32; 3],
     intensity: f32,
     radius: f32,
     cast_shadow: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LightKind {
+    Point,
+    Spot,
+    Directional,
+}
+
+/// The light `obj` describes, placed by its parents. `None` when it or a parent is hidden.
+///
+/// The rules were measured against Wallpaper Engine: a light shines along its own `+X` axis,
+/// turned by `angles` like a model, and the cone angles are half angles in degrees.
+fn scene_light(
+    obj: &SceneObject,
+    obj_by_id: &HashMap<u64, &SceneObject>,
+    user_props: &BTreeMap<String, Value>,
+) -> Option<SceneLight> {
+    let shown = |obj: &SceneObject| {
+        obj.visible
+            .as_ref()
+            .and_then(|d| dynamic_to_bool(d, user_props))
+            .unwrap_or(true)
+    };
+    if !shown(obj) || !parents_of(obj, obj_by_id).all(shown) {
+        return None;
+    }
+    let vector = |value: &Option<DynamicValue>, default: [f32; 3]| {
+        value
+            .as_ref()
+            .and_then(|d| dynamic_to_vec3(d, user_props))
+            .unwrap_or(default)
+    };
+    let number = |value: &Option<DynamicValue>, default: f32| {
+        value
+            .as_ref()
+            .and_then(|d| dynamic_to_f32(d, user_props))
+            .unwrap_or(default)
+    };
+    let name = obj.light.as_deref().unwrap_or("").to_ascii_lowercase();
+    let kind = if name.ends_with("spot") {
+        LightKind::Spot
+    } else if name.ends_with("directional") {
+        LightKind::Directional
+    } else {
+        LightKind::Point
+    };
+    let parent = compute_parent_transform(obj.parent, obj_by_id, user_props);
+    let angles = vector(&obj.angles, [0.0; 3]);
+    let position = parent.transform(vector(&obj.origin, [0.0, 0.0, 100.0]));
+    let turned = Mat4::mul(
+        parent,
+        Mat4::rotate_euler_xyz(angles[0], angles[1], angles[2]),
+    );
+    let (from, to) = (
+        turned.transform([0.0; 3]),
+        turned.transform([1.0, 0.0, 0.0]),
+    );
+    let along: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
+    let length = along.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+    let cosine = |degrees: f32| degrees.clamp(0.0, 89.9).to_radians().cos();
+    let outer = number(&obj.outercone, 30.0);
+    let inner = number(&obj.innercone, 20.0).min(outer - 0.1);
+    Some(SceneLight {
+        kind,
+        position,
+        angles,
+        direction: along.map(|v| v / length),
+        cone: [cosine(outer), cosine(inner)],
+        exponent: number(&obj.exponent, 2.0).clamp(0.01, 64.0),
+        color: vector(&obj.color, [1.0; 3]),
+        intensity: number(&obj.intensity, 1.0).max(0.0),
+        radius: number(&obj.radius, 500.0).max(1.0),
+        cast_shadow: obj.castshadow == Some(true),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -4688,54 +4769,14 @@ impl SceneRenderer {
                 continue;
             }
             if obj.kind() == SceneObjectKind::Light {
-                let position = obj
-                    .origin
-                    .as_ref()
-                    .and_then(|d| dynamic_to_vec3(d, &user_props))
-                    .unwrap_or([0.0, 0.0, 100.0]);
-                let color = obj
-                    .color
-                    .as_ref()
-                    .and_then(|d| dynamic_to_vec3(d, &user_props))
-                    .unwrap_or([1.0, 1.0, 1.0]);
-                let intensity = obj
-                    .intensity
-                    .as_ref()
-                    .and_then(|d| dynamic_to_f32(d, &user_props))
-                    .unwrap_or(1.0)
-                    .max(0.0);
-                let radius = obj
-                    .radius
-                    .as_ref()
-                    .and_then(|d| dynamic_to_f32(d, &user_props))
-                    .unwrap_or(500.0)
-                    .max(1.0);
-                let angles = obj
-                    .angles
-                    .as_ref()
-                    .and_then(|d| dynamic_to_vec3(d, &user_props))
-                    .unwrap_or([0.0, 0.0, 0.0]);
-                let cast_shadow = obj.castshadow == Some(true);
-                if lights.len() < 4 {
-                    lights.push(SceneLight {
-                        position,
-                        angles,
-                        color,
-                        intensity,
-                        radius,
-                        cast_shadow,
-                    });
-                } else if cast_shadow && !lights[0].cast_shadow {
-                    lights[0] = SceneLight {
-                        position,
-                        angles,
-                        color,
-                        intensity,
-                        radius,
-                        cast_shadow,
-                    };
+                if let Some(light) = scene_light(obj, &obj_by_id, &user_props) {
+                    if lights.len() < 4 {
+                        lights.push(light);
+                    } else if light.cast_shadow && !lights[0].cast_shadow {
+                        lights[0] = light;
+                    }
+                    stats.lights_loaded += 1;
                 }
-                stats.lights_loaded += 1;
                 continue;
             }
             if obj.kind() == SceneObjectKind::Camera {
@@ -7802,7 +7843,15 @@ impl SceneRenderer {
                     continue;
                 }
                 let light_eye = light.position;
-                let (s_eye, s_center, s_up) = if light.angles.iter().any(|a| a.abs() > 1e-4) {
+                let (s_eye, s_center, s_up) = if light.kind != LightKind::Point {
+                    let ahead = std::array::from_fn(|i| light_eye[i] + light.direction[i]);
+                    let up = if light.direction[1].abs() > 0.99 {
+                        [0.0, 0.0, 1.0]
+                    } else {
+                        [0.0, 1.0, 0.0]
+                    };
+                    (light_eye, ahead, up)
+                } else if light.angles.iter().any(|a| a.abs() > 1e-4) {
                     camera_object_look_at(light_eye, light.angles)
                 } else {
                     let to_focus = [
@@ -14355,6 +14404,33 @@ fn pack_uniform_buffer_into(
                     write_f32s(buf, off + i * 16, &pos);
                 }
             }
+            "g_FrameLightColor" | "g_FrameLightDirection" | "g_FrameLightCone" => {
+                let slots = (u.size as usize / 16).min(4);
+                for i in 0..slots {
+                    let val =
+                        ctx.lights
+                            .get(i)
+                            .map_or([0.0, 0.0, 0.0, 1.0], |l| match u.name.as_str() {
+                                "g_FrameLightColor" => {
+                                    let c = l.color.map(|v| v * l.intensity);
+                                    [c[0], c[1], c[2], l.radius]
+                                }
+                                "g_FrameLightDirection" => {
+                                    let d = l.direction;
+                                    [d[0], d[1], d[2], l.exponent]
+                                }
+                                _ => {
+                                    let kind = match l.kind {
+                                        LightKind::Point => 0.0,
+                                        LightKind::Spot => 1.0,
+                                        LightKind::Directional => 2.0,
+                                    };
+                                    [l.cone[0], l.cone[1], kind, 0.0]
+                                }
+                            });
+                    write_f32s(buf, off + i * 16, &val);
+                }
+            }
             "g_LightsColorRadius" => {
                 let slots = (u.size as usize / 16).min(4);
                 for i in 0..slots {
@@ -17831,6 +17907,39 @@ void main() {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_light_shines_along_its_x_axis_and_follows_its_parents() {
+        let object =
+            |value: serde_json::Value| serde_json::from_value::<SceneObject>(value).unwrap();
+        let group = object(serde_json::json!({ "name": "Group", "id": 1, "origin": "10 0 0" }));
+        let lamp = object(serde_json::json!({
+            "name": "Lamp", "id": 2, "parent": 1, "light": "lspot", "origin": "0 0 5",
+            "angles": "0 1.5707963 0", "color": "1 0.5 0", "intensity": 2.0, "radius": 9.0,
+            "innercone": 20.0, "outercone": 30.0
+        }));
+        let by_id = HashMap::from([(1, &group), (2, &lamp)]);
+        let light = scene_light(&lamp, &by_id, &BTreeMap::new()).unwrap();
+        assert_eq!(light.kind, LightKind::Spot);
+        assert_eq!(light.position, [10.0, 0.0, 5.0]);
+        // A quarter turn about Y takes +X to -Z.
+        let off = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        let [x, y, z] = light.direction;
+        assert!(
+            off(x, 0.0) && off(y, 0.0) && off(z, -1.0),
+            "{:?}",
+            light.direction
+        );
+        assert!(off(light.cone[0], 30f32.to_radians().cos()));
+        assert!(off(light.cone[1], 20f32.to_radians().cos()));
+
+        let hidden =
+            object(serde_json::json!({ "name": "Off", "light": "lpoint", "visible": false }));
+        assert!(scene_light(&hidden, &by_id, &BTreeMap::new()).is_none());
+        let dark = object(serde_json::json!({ "name": "Group", "id": 1, "visible": false }));
+        let by_id = HashMap::from([(1, &dark), (2, &lamp)]);
+        assert!(scene_light(&lamp, &by_id, &BTreeMap::new()).is_none());
     }
 
     #[test]
