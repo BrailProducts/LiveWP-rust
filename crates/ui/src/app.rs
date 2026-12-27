@@ -52,7 +52,7 @@ use crate::supervisor::WallpaperSupervisor;
 use crate::supervisor::connected_monitors;
 use crate::updater::{
     CURRENT_VERSION, UpdateCheckResult, UpdateDownloadProgress, check_for_updates,
-    download_msi_with_progress, is_portable_install, launch_detached_msi_upgrade,
+    download_msi_with_progress, is_portable_install, launch_detached_msi_upgrade, newest_installer,
 };
 #[cfg(target_os = "linux")]
 use crate::window::{
@@ -3712,22 +3712,21 @@ impl UiApp {
                     self.update_download_in_flight = true;
                     let tx = self.install_update_tx.clone();
                     let ptx = self.update_progress_tx.clone();
-                    let expected_size = self.latest_update.as_ref().and_then(|u| u.msi_size_bytes);
-                    let expected_sha256 = self
-                        .latest_update
-                        .as_ref()
-                        .and_then(|u| u.msi_sha256.clone());
-                    let sha256sums_url = self
-                        .latest_update
-                        .as_ref()
-                        .and_then(|u| u.sha256sums_url.clone());
+                    let found = self.latest_update.clone();
                     std::thread::spawn(move || {
+                        // A newer release may have come out since the one on screen was found.
+                        let target = newest_installer(found, check_for_updates());
+                        let target = target.as_ref();
+                        let (url, msi_name) = match target.and_then(|u| u.msi_url.clone()) {
+                            Some(newest) => (newest, target.and_then(|u| u.msi_name.clone())),
+                            None => (url, msi_name),
+                        };
                         let res = download_msi_with_progress(
                             &url,
                             msi_name.as_deref(),
-                            expected_size,
-                            expected_sha256.as_deref(),
-                            sha256sums_url.as_deref(),
+                            target.and_then(|u| u.msi_size_bytes),
+                            target.and_then(|u| u.msi_sha256.as_deref()),
+                            target.and_then(|u| u.sha256sums_url.as_deref()),
                             |prog| {
                                 let _ = ptx.send(prog);
                             },

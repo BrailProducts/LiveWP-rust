@@ -229,8 +229,9 @@ pub fn is_autostart_enabled() -> bool {
 /// Reconciles the displayed auto-start toggle with live `HKCU\...\Run` state on launch.
 ///
 /// Never creates a brand-new `Run` entry silently during startup (avoiding AV persistence
-/// heuristics); only repairs an already-present entry if its previous `.exe` path was deleted
-/// (e.g. after moving a portable build).
+/// heuristics); only repairs an already-present entry: one whose `.exe` was deleted (e.g. after
+/// moving a portable build), or one that still starts a portable copy while the installed one is
+/// running. Windows would go on starting that copy, which cannot update itself.
 pub fn reconcile_autostart_on_launch() -> bool {
     let Some(existing) = read_registry_run_command() else {
         return false;
@@ -238,12 +239,23 @@ pub fn reconcile_autostart_on_launch() -> bool {
     if is_task_manager_startup_disabled() {
         return false;
     }
-    let existing_ok = extract_exe_path_from_run_command(&existing).is_some_and(|p| p.is_file());
-    if !existing_ok && let Ok(current_exe) = std::env::current_exe() {
+    let target = extract_exe_path_from_run_command(&existing).filter(|p| p.is_file());
+    if let Ok(current_exe) = std::env::current_exe()
+        && needs_repoint(
+            target.as_deref().map(crate::updater::is_portable_exe),
+            crate::updater::is_portable_exe(&current_exe),
+        )
+    {
         let _ = set_registry_run_enabled(true, Some(&current_exe));
         return is_registry_run_enabled();
     }
-    existing_ok
+    target.is_some()
+}
+
+/// Whether the `Run` entry should start the running program instead of what it starts now.
+/// `target_portable` is `None` when the program it starts is gone.
+fn needs_repoint(target_portable: Option<bool>, current_portable: bool) -> bool {
+    target_portable.is_none_or(|portable| portable && !current_portable)
 }
 
 /// Enables or disables automatic startup for the current `frame-rust` executable via `HKCU\...\Run`.
@@ -295,5 +307,17 @@ mod tests {
         assert!(!is_startup_approved_bytes_disabled(&[2, 0, 0, 0]));
         assert!(is_startup_approved_bytes_disabled(&[3, 0, 0, 0]));
         assert!(is_startup_approved_bytes_disabled(&[5, 0, 0, 0]));
+    }
+
+    #[test]
+    fn only_a_missing_or_portable_target_is_replaced() {
+        // Gone: whatever runs takes its place.
+        assert!(needs_repoint(None, true));
+        assert!(needs_repoint(None, false));
+        // The installed copy replaces a portable one, never the other way round.
+        assert!(needs_repoint(Some(true), false));
+        assert!(!needs_repoint(Some(false), true));
+        assert!(!needs_repoint(Some(false), false));
+        assert!(!needs_repoint(Some(true), true));
     }
 }
