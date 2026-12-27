@@ -509,10 +509,9 @@ impl SceneRenderBundle {
             unreachable!()
         } else {
             // SAFETY: `surfaces` are always dropped before `DesktopHost` drops windows.
-            let first_surface =
-                unsafe { GpuContext::create_surface_for_window(&instance, first_win) }
-                    .map_err(|e| e.to_string())?;
-            let gpu = GpuContext::new(instance, Some(&first_surface), gpu_cfg)
+            let first_surface = unsafe { crate::wallpaper_target(&instance, first_win) }
+                .map_err(|e| e.to_string())?;
+            let gpu = GpuContext::new(instance, first_surface.compatible_surface(), gpu_cfg)
                 .map_err(|e| e.to_string())?;
             let ms = SceneMonitorSurface::new(&gpu, first_surface, first_w, first_h)
                 .map_err(|e| e.to_string())?;
@@ -540,7 +539,7 @@ impl SceneRenderBundle {
                 unreachable!()
             } else {
                 // SAFETY: `surfaces` are always dropped before `DesktopHost` drops windows.
-                let surf = unsafe { GpuContext::create_surface_for_window(gpu.instance(), win) }
+                let surf = unsafe { crate::wallpaper_target(gpu.instance(), win) }
                     .map_err(|e| e.to_string())?;
                 SceneMonitorSurface::new(&gpu, surf, mw, mh).map_err(|e| e.to_string())?
             };
@@ -611,7 +610,7 @@ impl SceneRenderBundle {
             let w = win.monitor().bounds.width();
             let h = win.monitor().bounds.height();
             if let Some(ms) = self.surfaces.get_mut(name) {
-                ms.resize(&self.gpu, w, h);
+                ms.resize(&self.gpu, w, h).map_err(|e| e.to_string())?;
             } else {
                 #[cfg(windows)]
                 let use_blt =
@@ -628,9 +627,8 @@ impl SceneRenderBundle {
                     unreachable!()
                 } else {
                     // SAFETY: `surfaces` are always dropped before `DesktopHost` drops windows.
-                    let surf =
-                        unsafe { GpuContext::create_surface_for_window(self.gpu.instance(), win) }
-                            .map_err(|e| e.to_string())?;
+                    let surf = unsafe { crate::wallpaper_target(self.gpu.instance(), win) }
+                        .map_err(|e| e.to_string())?;
                     SceneMonitorSurface::new(&self.gpu, surf, w, h).map_err(|e| e.to_string())?
                 };
                 self.surfaces.insert(name.to_string(), ms);

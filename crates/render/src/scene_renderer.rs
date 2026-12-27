@@ -9785,6 +9785,8 @@ impl SceneRenderer {
 }
 
 enum SceneSurfaceInner {
+    #[cfg(target_os = "linux")]
+    Plasma(Box<crate::plasma::PlasmaSurface>),
     Wgpu {
         surface: wgpu::Surface<'static>,
         config: wgpu::SurfaceConfiguration,
@@ -9804,14 +9806,48 @@ impl SceneMonitorSurface {
     /// Configures `surface` on `gpu` with a non-sRGB `Unorm` swapchain format.
     pub fn new(
         gpu: &GpuContext,
-        surface: wgpu::Surface<'static>,
+        target: crate::WallpaperTarget,
         width: u32,
         height: u32,
     ) -> Result<Self> {
-        let config = gpu.build_unorm_surface_config(&surface, width, height)?;
-        surface.configure(gpu.device(), &config);
+        Self::configure(gpu, target, width, height, false)
+    }
+
+    pub(crate) fn configure(
+        gpu: &GpuContext,
+        target: crate::WallpaperTarget,
+        width: u32,
+        height: u32,
+        srgb: bool,
+    ) -> Result<Self> {
+        let inner = match target {
+            crate::WallpaperTarget::Native(surface) => {
+                let config = if srgb {
+                    gpu.build_surface_config(&surface, width, height)?
+                } else {
+                    gpu.build_unorm_surface_config(&surface, width, height)?
+                };
+                surface.configure(gpu.device(), &config);
+                SceneSurfaceInner::Wgpu { surface, config }
+            }
+            #[cfg(target_os = "linux")]
+            crate::WallpaperTarget::Plasma(target) => {
+                let format = if srgb {
+                    wgpu::TextureFormat::Bgra8UnormSrgb
+                } else {
+                    wgpu::TextureFormat::Bgra8Unorm
+                };
+                SceneSurfaceInner::Plasma(Box::new(crate::plasma::PlasmaSurface::new(
+                    gpu,
+                    target,
+                    width.max(1),
+                    height.max(1),
+                    format,
+                )?))
+            }
+        };
         Ok(Self {
-            inner: SceneSurfaceInner::Wgpu { surface, config },
+            inner,
             in_flight: Default::default(),
         })
     }
@@ -9834,8 +9870,10 @@ impl SceneMonitorSurface {
 
     /// Returns the active swapchain texture format.
     #[must_use]
-    pub const fn format(&self) -> wgpu::TextureFormat {
+    pub fn format(&self) -> wgpu::TextureFormat {
         match &self.inner {
+            #[cfg(target_os = "linux")]
+            SceneSurfaceInner::Plasma(p) => p.format(),
             SceneSurfaceInner::Wgpu { config, .. } => config.format,
             #[cfg(windows)]
             SceneSurfaceInner::D3d11Blt(blt) => blt.format(),
@@ -9843,13 +9881,15 @@ impl SceneMonitorSurface {
     }
 
     /// Reconfigures the swapchain after a resize or DPI change.
-    pub fn resize(&mut self, gpu: &GpuContext, width: u32, height: u32) {
+    pub fn resize(&mut self, gpu: &GpuContext, width: u32, height: u32) -> Result<()> {
         match &mut self.inner {
+            #[cfg(target_os = "linux")]
+            SceneSurfaceInner::Plasma(p) => p.resize(gpu, width.max(1), height.max(1))?,
             SceneSurfaceInner::Wgpu { surface, config } => {
                 let w = width.max(1);
                 let h = height.max(1);
                 if config.width == w && config.height == h {
-                    return;
+                    return Ok(());
                 }
                 config.width = w;
                 config.height = h;
@@ -9858,6 +9898,7 @@ impl SceneMonitorSurface {
             #[cfg(windows)]
             SceneSurfaceInner::D3d11Blt(blt) => blt.resize(gpu, width, height),
         }
+        Ok(())
     }
 
     /// Reconfigures the swapchain with its current dimensions.
@@ -9868,6 +9909,8 @@ impl SceneMonitorSurface {
             }
             #[cfg(windows)]
             SceneSurfaceInner::D3d11Blt(_) => {}
+            #[cfg(target_os = "linux")]
+            SceneSurfaceInner::Plasma(_) => {}
         }
     }
 
@@ -9875,6 +9918,11 @@ impl SceneMonitorSurface {
     where
         F: FnOnce(&wgpu::TextureView, u32, u32),
     {
+        // Shared memory presentation already waits for readback.
+        #[cfg(target_os = "linux")]
+        if matches!(self.inner, SceneSurfaceInner::Plasma(_)) {
+            return self.draw_and_present(gpu, false, draw);
+        }
         // Two frames in flight at most: the CPU prepares one while the graphics card draws the
         // other. A card that falls behind would otherwise let frames pile up, and the memory each
         // queued frame takes is not given back: a few hundred MB after one slow moment (#156).
@@ -9886,7 +9934,7 @@ impl SceneMonitorSurface {
                 timeout: Some(std::time::Duration::from_secs(1)),
             });
         }
-        let drawn = self.draw_and_present(gpu, draw);
+        let drawn = self.draw_and_present(gpu, false, draw);
         older.set(newer.take());
         newer.set(
             gpu.queue()
@@ -9895,13 +9943,20 @@ impl SceneMonitorSurface {
         drawn
     }
 
-    fn draw_and_present<F>(&self, gpu: &GpuContext, draw: F) -> Result<()>
+    pub(crate) fn draw_and_present<F>(
+        &self,
+        gpu: &GpuContext,
+        skip_occluded: bool,
+        draw: F,
+    ) -> Result<()>
     where
         F: FnOnce(&wgpu::TextureView, u32, u32),
     {
         match &self.inner {
             #[cfg(windows)]
             SceneSurfaceInner::D3d11Blt(blt) => blt.render_and_present(gpu, draw),
+            #[cfg(target_os = "linux")]
+            SceneSurfaceInner::Plasma(p) => p.draw(gpu, draw),
             SceneSurfaceInner::Wgpu { surface, config } => {
                 let (frame, reconfigure_after_present) = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(tex) => (tex, false),
@@ -9911,6 +9966,7 @@ impl SceneMonitorSurface {
                         match surface.get_current_texture() {
                             wgpu::CurrentSurfaceTexture::Success(tex) => (tex, false),
                             wgpu::CurrentSurfaceTexture::Suboptimal(tex) => (tex, true),
+                            wgpu::CurrentSurfaceTexture::Occluded if skip_occluded => return Ok(()),
                             wgpu::CurrentSurfaceTexture::Timeout
                             | wgpu::CurrentSurfaceTexture::Occluded => {
                                 return Err(RenderError::SurfaceAcquire(
@@ -9934,6 +9990,7 @@ impl SceneMonitorSurface {
                             }
                         }
                     }
+                    wgpu::CurrentSurfaceTexture::Occluded if skip_occluded => return Ok(()),
                     wgpu::CurrentSurfaceTexture::Timeout
                     | wgpu::CurrentSurfaceTexture::Occluded => {
                         return Err(RenderError::SurfaceAcquire(SurfaceAcquireFailure::Timeout));

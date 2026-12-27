@@ -21,6 +21,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, Raw
 
 pub(crate) use hwdec::set_high_performance;
 pub(crate) use render::RenderThread;
+pub use shm::{ShmBuffers, Target as ShmTarget};
 pub use software::SoftwareVideo;
 pub use still::{StillPicture, render_still_picture};
 
