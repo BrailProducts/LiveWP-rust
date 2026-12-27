@@ -399,6 +399,9 @@ pub struct AppSettings {
     pub pause_on_maximized: bool,
     /// Pause when Windows Battery Saver is active.
     pub pause_on_battery_saver: bool,
+    /// Pause while Windows 11's Energy Saver is on (Windows only, off by default).
+    #[serde(default)]
+    pub pause_on_energy_saver: bool,
     /// Pause whenever running on laptop battery power (`ACLineStatus == 0`), even without Battery Saver.
     pub pause_on_battery: bool,
     /// Unload scene GPU resources (`wgpu` textures, render targets, swapchain) after 2s of pause
@@ -535,6 +538,7 @@ impl Default for AppSettings {
             pause_on_fullscreen: true,
             pause_on_maximized: true,
             pause_on_battery_saver: true,
+            pause_on_energy_saver: false,
             pause_on_battery: false,
             pause_free_memory: false,
             wallpaper_cache: false,

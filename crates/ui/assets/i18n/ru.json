@@ -546,6 +546,8 @@
   "settings.openConfigFolder": "Папка настроек",
   "settings.openLogs": "Открыть папку журналов",
   "settings.particleDensity": "Плотность частиц",
+  "settings.pauseEnergySaver": "Приостанавливать при энергосбережении",
+  "settings.pauseEnergySaverDesc": "Windows 11 может сама включить энергосбережение при низком заряде батареи.",
   "settings.pauseBattery": "Пауза при работе от батареи",
   "settings.pauseBatterySaver": "Пауза в режиме экономии заряда",
   "settings.pauseFreeMemory": "Освобождать память видеокарты на паузе",
