@@ -176,6 +176,9 @@ pub enum UiRequest {
     SaveFolders {
         /// All user-defined folders.
         folders: Vec<NamedPlaylist>,
+        /// Whether "All" leaves out the wallpapers that are in a folder.
+        #[serde(default)]
+        hide_in_all: Option<bool>,
     },
     /// Advance to the next wallpaper in the active playlist or library immediately.
     NextWallpaper,
@@ -913,6 +916,8 @@ pub struct UiSettingsDto {
     pub playlists: Vec<NamedPlaylist>,
     /// Folders the library is sorted into.
     pub library_folders: Vec<NamedPlaylist>,
+    /// Whether "All" leaves out the wallpapers that are in a folder.
+    pub hide_foldered_in_all: bool,
     /// Active named playlist ID (if selected).
     pub active_playlist_id: Option<String>,
     /// Optional per-display playlist and interval overrides (#78).
@@ -985,6 +990,7 @@ impl From<&AppSettings> for UiSettingsDto {
             app_rules: s.app_rules.clone(),
             playlists: s.playlists.clone(),
             library_folders: s.library_folders.clone(),
+            hide_foldered_in_all: s.hide_foldered_in_all,
             active_playlist_id: s.active_playlist_id.clone(),
             monitor_playlists: s.monitor_playlists.clone(),
             hidden_count: s.hidden_wallpapers.len(),

@@ -763,6 +763,7 @@
         items: [...(f.items || [])],
       }));
       if (!state.folders.some((f) => f.id === state.activeFolderId)) state.activeFolderId = null;
+      state.hideFoldered = !!state.settings.hideFolderedInAll;
       renderFolderBar();
       if (!state.settings.onboardingCompleted && !state.onboarding.autoPrompted) {
         state.onboarding.autoPrompted = true;
@@ -2202,8 +2203,13 @@
     const favoritesOnly = state.view === "favorites";
     const folder = state.folders.find((entry) => entry.id === state.activeFolderId);
     const inFolder = folder ? new Set(folder.items) : null;
+    // A search looks everywhere, and favorites are their own view.
+    const hidden = state.hideFoldered && !folder && !q && state.view !== "favorites"
+      ? new Set(state.folders.flatMap((entry) => entry.items))
+      : null;
     const list = state.library.filter((w) => {
       if (inFolder && !inFolder.has(w.normKey)) return false;
+      if (hidden && hidden.has(w.normKey)) return false;
       if (favoritesOnly && !w.isFavorite) return false;
       // Direct Workshop ID / Steam URL search matches by ID or folder path regardless of tag/type filters.
       if (idQ) {
@@ -2572,7 +2578,7 @@
   }
 
   function saveFolders() {
-    post({ cmd: "saveFolders", folders: state.folders });
+    post({ cmd: "saveFolders", folders: state.folders, hide_in_all: state.hideFoldered });
     renderFolderBar();
     renderGrid();
   }
@@ -2685,6 +2691,13 @@
     }
     if (state.editingFolderId === "") input("");
     else chip(`+ ${t("folders.new", "New folder")}`, false, () => startFolderName(""));
+    if (state.folders.length > 0) {
+      const toggle = chip(t("folders.hideInAll", "Hide foldered in All"), !!state.hideFoldered, () => {
+        state.hideFoldered = !state.hideFoldered;
+        saveFolders();
+      });
+      toggle.setAttribute("aria-pressed", String(!!state.hideFoldered));
+    }
   }
 
   function renderGrid() {

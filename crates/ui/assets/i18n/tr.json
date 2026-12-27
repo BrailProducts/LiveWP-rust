@@ -864,6 +864,7 @@
   "settings.singleDecode": "Tüm ekranlar için videoyu bir kez çöz (deneysel)",
   "settings.singleDecodeDesc": "Her ekranda aynı video oynuyorsa bir kez çözülüp hepsinde gösterilir. Bir ekran siyah kalırsa kapatın.",
   "folders.all": "Tümü",
+  "folders.hideInAll": "Klasördekileri Tümü'nde gizle",
   "folders.new": "Yeni klasör",
   "folders.name": "Klasör adı",
   "folders.rename": "Klasörü yeniden adlandır",
