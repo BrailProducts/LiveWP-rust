@@ -101,7 +101,9 @@ Plasma wallpaper plugin so that icons stay visible and Plasma handles desktop cl
    ```
 
 3. Right-click each desktop you want to use, open **Desktop and Wallpaper** settings, select
-   **Frame** as the wallpaper type and apply. Then start a wallpaper in Frame.
+   **Frame** as the wallpaper type and apply. Click **Open Frame** to choose a wallpaper.
+   The button uses the installed Frame application menu entry. If you installed only the
+   plugin from source, launch `frame-ui` from your build directory instead.
 4. To switch back, choose your previous wallpaper type in Plasma. Restart the wallpaper
    worker if you restart Plasma or reselect Frame.
 
