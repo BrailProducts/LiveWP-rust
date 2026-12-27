@@ -553,8 +553,10 @@
     activeFolderId: null,
     /** The folder whose name is being typed: its id, "" for a new one, or null. */
     editingFolderId: null,
-    /** Wallpaper that goes into the folder being created. */
-    newFolderItem: null,
+    /** Wallpapers that go into the folder being created. */
+    newFolderItems: [],
+    /** Card keys picked with Ctrl or Shift, to add to a folder or playlist together. */
+    marked: new Set(),
     libFilters: {
       audioOnly: false,
       mediaOnly: false,
@@ -1382,6 +1384,61 @@
       const select = document.getElementById(id);
       const value = (saved.selects || {})[id];
       if ([...select.options].some((o) => o.value === value)) select.value = value;
+    }
+  }
+
+  // The sort, thumbnail size, folder and filters of the library, kept like Discover's (#248).
+  // Unticked types and ratings are stored, so that a type added later is shown.
+  const LIBRARY_KEY = "frame-rust.library";
+  const LIB_SWITCHES = {
+    audioOnly: "lib-f-audio",
+    mediaOnly: "lib-f-media",
+    customizableOnly: "lib-f-custom",
+    hideAnime: "lib-f-hide-anime",
+  };
+
+  function saveLibraryChoices() {
+    const f = state.libFilters;
+    const saved = {
+      sortBy: state.sortBy,
+      density: state.density,
+      folder: state.activeFolderId,
+      typesOff: LIB_TYPES.filter((type) => !f.types.has(type)),
+      ratingsOff: WE_RATINGS.filter((rating) => !f.ratings.has(rating)),
+      tags: [...f.tags],
+    };
+    for (const key of Object.keys(LIB_SWITCHES)) saved[key] = f[key];
+    try {
+      localStorage.setItem(LIBRARY_KEY, JSON.stringify(saved));
+    } catch (_) {}
+  }
+
+  function restoreLibraryChoices() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(LIBRARY_KEY));
+    } catch (_) {}
+    if (!saved || typeof saved !== "object") return;
+    const f = state.libFilters;
+    for (const [key, id] of Object.entries(LIB_SWITCHES)) {
+      f[key] = saved[key] === true;
+      document.getElementById(id).checked = f[key];
+    }
+    const without = (all, off) => new Set(all.filter((value) => !(Array.isArray(off) && off.includes(value))));
+    f.types = without(LIB_TYPES, saved.typesOff);
+    f.ratings = without(WE_RATINGS, saved.ratingsOff);
+    f.tags = new Set(Array.isArray(saved.tags) ? saved.tags.filter((tag) => WE_GENRES.includes(tag)) : []);
+    // A folder that has since been deleted is dropped when the folders arrive.
+    if (typeof saved.folder === "string") state.activeFolderId = saved.folder;
+    const sort = document.getElementById("sort-select");
+    if ([...sort.options].some((option) => option.value === saved.sortBy)) {
+      state.sortBy = saved.sortBy;
+      sort.value = saved.sortBy;
+    }
+    const sizes = [...document.querySelectorAll("#density-group .win-seg")];
+    if (sizes.some((button) => button.dataset.density === saved.density)) {
+      state.density = saved.density;
+      for (const button of sizes) button.classList.toggle("is-active", button.dataset.density === saved.density);
     }
   }
 
@@ -2387,6 +2444,50 @@
     }
   }
 
+  function unmark(key) {
+    state.marked.delete(key);
+    const card = libraryCardCache.get(key);
+    if (card) card.classList.remove("is-marked");
+  }
+
+  function mark(key) {
+    state.marked.add(key);
+    const card = libraryCardCache.get(key);
+    if (card) card.classList.add("is-marked");
+  }
+
+  function clearMarks() {
+    for (const key of [...state.marked]) unmark(key);
+  }
+
+  /** Ctrl picks one card more or less, Shift everything from the selected card to this one. */
+  function markCard(key, range) {
+    const keys = getFilteredLibrary().map((w) => w.key);
+    const from = keys.indexOf(state.selectedKey);
+    if (range && from >= 0) {
+      const to = keys.indexOf(key);
+      clearMarks();
+      for (const k of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) mark(k);
+      return;
+    }
+    if (state.marked.size === 0 && from >= 0) mark(state.selectedKey);
+    if (state.marked.has(key)) unmark(key);
+    else mark(key);
+  }
+
+  /** The wallpapers a folder or playlist choice is for: the picked ones, or the clicked one. */
+  function chosenWallpapers(wp) {
+    if (state.marked.size < 2 || !state.marked.has(wp.key)) return [wp];
+    return state.library.filter((w) => state.marked.has(w.key));
+  }
+
+  /** Puts all of them in the list, or takes all out when every one is already there. */
+  function toggleInList(items, wallpapers) {
+    const keys = wallpapers.map((w) => w.normKey);
+    if (keys.every((key) => items.includes(key))) return items.filter((key) => !keys.includes(key));
+    return items.concat(keys.filter((key) => !items.includes(key)));
+  }
+
   function createWallpaperCard(wp) {
     const card = document.createElement("div");
     card.className = "wp-card";
@@ -2446,8 +2547,13 @@
       }
     });
 
-    card.addEventListener("click", () => {
+    card.addEventListener("click", (e) => {
       const cur = card._wpData;
+      if (cur && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+        markCard(cur.key, e.shiftKey);
+        return;
+      }
+      clearMarks();
       if (cur && state.selectedKey !== cur.key) {
         const prevKey = state.selectedKey;
         state.selectedKey = cur.key;
@@ -2472,6 +2578,7 @@
       if (!cur) return;
       e.preventDefault();
       e.stopPropagation();
+      if (!state.marked.has(cur.key)) clearMarks();
       const prevKey = state.selectedKey;
       state.selectedKey = cur.key;
       state.ctxTargetKey = cur.key;
@@ -2513,6 +2620,7 @@
     card._wpData = wp;
     const { mediaSlot, favBtn, liveDot, titleEl } = card._refs;
     card.classList.toggle("is-selected", wp.key === state.selectedKey);
+    card.classList.toggle("is-marked", state.marked.has(wp.key));
 
     const staticUrl = wp.previewThumbUrl || wp.previewUrl || null;
     if (staticUrl) {
@@ -2583,18 +2691,16 @@
     renderGrid();
   }
 
-  function toggleWallpaperInFolder(folderId, wp) {
+  function toggleWallpaperInFolder(folderId, wallpapers) {
     const folder = state.folders.find((f) => f.id === folderId);
-    if (!folder || !wp) return;
-    const at = folder.items.indexOf(wp.normKey);
-    if (at >= 0) folder.items.splice(at, 1);
-    else folder.items.push(wp.normKey);
+    if (!folder) return;
+    folder.items = toggleInList(folder.items, wallpapers);
     saveFolders();
   }
 
-  function startFolderName(folderId, item) {
+  function startFolderName(folderId, items) {
     state.editingFolderId = folderId;
-    state.newFolderItem = item || null;
+    state.newFolderItems = items || [];
     renderFolderBar();
   }
 
@@ -2602,9 +2708,9 @@
   function finishFolderName(name) {
     const id = state.editingFolderId;
     if (id === null) return;
-    const item = state.newFolderItem;
+    const items = state.newFolderItems;
     state.editingFolderId = null;
-    state.newFolderItem = null;
+    state.newFolderItems = [];
     const trimmed = (name || "").trim().slice(0, 60);
     if (!trimmed) {
       renderFolderBar();
@@ -2614,10 +2720,10 @@
       const folder = state.folders.find((f) => f.id === id);
       if (folder) folder.name = trimmed;
     } else {
-      const created = { id: `folder-${Date.now().toString(36)}`, name: trimmed, items: item ? [item] : [] };
+      const created = { id: `folder-${Date.now().toString(36)}`, name: trimmed, items };
       state.folders.push(created);
       // An empty folder is opened so that it can be seen; one made for a wallpaper stays out of the way.
-      if (!item) state.activeFolderId = created.id;
+      if (items.length === 0) state.activeFolderId = created.id;
     }
     saveFolders();
   }
@@ -2706,6 +2812,11 @@
     const emptyTitle = document.getElementById("empty-title");
     const emptySub = document.getElementById("empty-sub");
     const items = getFilteredLibrary();
+    saveLibraryChoices();
+    const shown = new Set(items.map((w) => w.key));
+    for (const key of [...state.marked]) {
+      if (!shown.has(key)) unmark(key);
+    }
 
     grid.className = `wallpaper-grid is-${state.density}`;
     empty.hidden = items.length > 0;
@@ -3066,13 +3177,21 @@
     document.getElementById("ctx-fav-label").textContent = wp.isFavorite
       ? t("inspector.removeFavorite", "Remove from Favorites")
       : t("inspector.addFavorite", "Add to Favorites");
-    document.getElementById("ctx-remove-btn").hidden = !wp.isImported;
+    const chosen = chosenWallpapers(wp);
+    const several = chosen.length > 1;
+    // Several wallpapers can only be filed; everything else is for a single one.
+    for (const el of menu.querySelectorAll(":scope > [data-action], :scope > .ctx-sep")) el.hidden = several;
+    const count = document.getElementById("ctx-count");
+    count.hidden = !several;
+    count.textContent = t("ctx.selectedCount", "{count} wallpapers selected", { count: chosen.length });
+    const allIn = (items) => chosen.every((w) => (items || []).includes(w.normKey));
+    document.getElementById("ctx-remove-btn").hidden = several || !wp.isImported;
     // Subscribing and unsubscribing are Steam's: this opens the item where that is done.
-    document.getElementById("ctx-steam-btn").hidden = !(wp.source === "Workshop" && /^\d+$/.test(wp.id || ""));
+    document.getElementById("ctx-steam-btn").hidden = several || !(wp.source === "Workshop" && /^\d+$/.test(wp.id || ""));
     const delBtn = document.getElementById("ctx-delete-btn");
-    if (delBtn) delBtn.hidden = !wp.isDeletable;
+    if (delBtn) delBtn.hidden = several || !wp.isDeletable;
     const hideBtn = document.getElementById("ctx-hide-btn");
-    if (hideBtn) hideBtn.hidden = Boolean(wp.isDeletable || wp.isImported);
+    if (hideBtn) hideBtn.hidden = several || Boolean(wp.isDeletable || wp.isImported);
 
     const plWrap = document.getElementById("ctx-playlists-wrap");
     if (plWrap) {
@@ -3084,7 +3203,7 @@
         hdr.textContent = t("ctx.playlists", "Playlists");
         plWrap.appendChild(hdr);
         for (const pl of state.playlistsDraft) {
-          const inPl = (pl.items || []).includes(wp.normKey);
+          const inPl = allIn(pl.items);
           const itemBtn = document.createElement("button");
           itemBtn.className = "ctx-item";
           itemBtn.dataset.action = "togglePlaylist";
@@ -3113,7 +3232,7 @@
         folderWrap.appendChild(itemBtn);
       };
       for (const folder of state.folders) {
-        entry(`${folder.items.includes(wp.normKey) ? "\u2713 " : "+ "}${folder.name}`, "toggleFolder", folder.id);
+        entry(`${allIn(folder.items) ? "\u2713 " : "+ "}${folder.name}`, "toggleFolder", folder.id);
       }
       entry(`+ ${t("folders.new", "New folder")}\u2026`, "newFolder");
     }
@@ -3384,15 +3503,10 @@
     btn.textContent = inPl ? t("common.remove", "Remove") : t("common.add", "Add");
   }
 
-  function toggleWallpaperInPlaylist(playlistId, wp) {
+  function toggleWallpaperInPlaylist(playlistId, wallpapers) {
     const pl = state.playlistsDraft.find((p) => p.id === playlistId);
-    if (!pl || !wp) return;
-    const idx = pl.items.indexOf(wp.normKey);
-    if (idx >= 0) {
-      pl.items.splice(idx, 1);
-    } else {
-      pl.items.push(wp.normKey);
-    }
+    if (!pl) return;
+    pl.items = toggleInList(pl.items, wallpapers);
     post({
       cmd: "savePlaylists",
       playlists: state.playlistsDraft,
@@ -4611,6 +4725,7 @@
       const action = btn.dataset.action;
       closeContextMenu();
       if (!wp) return;
+      const chosen = chosenWallpapers(wp);
 
       if (action === "apply") {
         state.selectedKey = wp.key;
@@ -4636,12 +4751,12 @@
       } else if (action === "deleteFromDisk") {
         triggerWallpaperDeleteOrRemove(wp);
       } else if (action === "toggleFolder") {
-        toggleWallpaperInFolder(btn.dataset.folderId, wp);
+        toggleWallpaperInFolder(btn.dataset.folderId, chosen);
       } else if (action === "newFolder") {
-        startFolderName("", wp.normKey);
+        startFolderName("", chosen.map((w) => w.normKey));
       } else if (action === "togglePlaylist") {
         const pid = btn.dataset.playlistId;
-        if (pid) toggleWallpaperInPlaylist(pid, wp);
+        if (pid) toggleWallpaperInPlaylist(pid, chosen);
       }
     });
 
@@ -4982,7 +5097,7 @@
     wpPlSel.addEventListener("change", () => syncInspectorPlaylistButton(selectedWallpaper()));
     document.getElementById("btn-wp-playlist-toggle").addEventListener("click", () => {
       const wp = selectedWallpaper();
-      if (wp && wpPlSel.value) toggleWallpaperInPlaylist(wpPlSel.value, wp);
+      if (wp && wpPlSel.value) toggleWallpaperInPlaylist(wpPlSel.value, [wp]);
     });
 
     const ruleExeInp = document.getElementById("app-rule-exe");
@@ -5330,6 +5445,7 @@
       if (e.key === "Escape") {
         setPlaylistsOpen(false);
         closeContextMenu();
+        clearMarks();
         closeImportMenu();
         toggleNetworkMonitor(false);
         if (document.activeElement === searchInp) {
@@ -5671,6 +5787,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     restoreDiscoverChoices();
+    restoreLibraryChoices();
     captureI18nDefaults();
     wireEvents();
     wireNetworkMonitor();

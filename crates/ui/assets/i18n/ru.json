@@ -33,6 +33,7 @@
   "ctx.copyId": "Копировать ID",
   "ctx.deleteFromDisk": "Удалить с диска",
   "ctx.folders": "Папки",
+  "ctx.selectedCount": "Выбрано обоев: {count}",
   "ctx.hideFromLibrary": "Скрыть из библиотеки",
   "ctx.playlists": "Плейлисты",
   "ctx.removeFromLibrary": "Убрать из библиотеки",

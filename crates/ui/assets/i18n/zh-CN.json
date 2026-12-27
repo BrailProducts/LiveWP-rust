@@ -883,6 +883,7 @@
   "folders.delete": "删除文件夹",
   "folders.deleteConfirm": "删除文件夹“{name}”？其中的壁纸仍保留在你的库中。",
   "ctx.folders": "文件夹",
+  "ctx.selectedCount": "已选择 {count} 个壁纸",
   "library.emptyFolderTitle": "此文件夹中没有可显示的内容",
   "library.emptyFolderSub": "右键单击壁纸即可添加到这里。"
 }

@@ -885,6 +885,7 @@
   "folders.delete": "حذف المجلد",
   "folders.deleteConfirm": "هل تريد حذف المجلد \"{name}\"؟ تبقى خلفياته في مكتبتك.",
   "ctx.folders": "المجلدات",
+  "ctx.selectedCount": "الخلفيات المحددة: {count}",
   "library.emptyFolderTitle": "لا يوجد ما يُعرض في هذا المجلد",
   "library.emptyFolderSub": "انقر بزر الفأرة الأيمن على خلفية لإضافتها هنا."
 }

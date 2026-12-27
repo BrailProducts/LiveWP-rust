@@ -885,6 +885,7 @@
   "folders.delete": "Eliminar carpeta",
   "folders.deleteConfirm": "¿Eliminar la carpeta \"{name}\"? Sus fondos siguen en tu biblioteca.",
   "ctx.folders": "Carpetas",
+  "ctx.selectedCount": "{count} fondos seleccionados",
   "library.emptyFolderTitle": "No hay nada que mostrar en esta carpeta",
   "library.emptyFolderSub": "Haz clic derecho en un fondo para añadirlo aquí."
 }

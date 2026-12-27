@@ -883,6 +883,7 @@
   "folders.delete": "Klasörü sil",
   "folders.deleteConfirm": "\"{name}\" klasörü silinsin mi? İçindeki duvar kağıtları kütüphanende kalır.",
   "ctx.folders": "Klasörler",
+  "ctx.selectedCount": "{count} duvar kağıdı seçili",
   "library.emptyFolderTitle": "Bu klasörde gösterilecek bir şey yok",
   "library.emptyFolderSub": "Buraya eklemek için bir duvar kağıdına sağ tıkla."
 }
