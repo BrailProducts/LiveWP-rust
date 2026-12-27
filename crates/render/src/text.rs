@@ -914,14 +914,20 @@ fn drawable(text: &str) -> Cow<'_, str> {
 }
 
 /// The system fallback fonts `text` needs, only for printable characters `primary` lacks: CJK
-/// first, then symbols such as the moon signs, which the CJK fonts do not have.
-fn fallbacks_for(primary: &Font, text: &str) -> Vec<Arc<Font>> {
+/// first, then Korean, which the Chinese and Japanese fonts do not have, then symbols such as the
+/// moon signs.
+pub(crate) fn fallbacks_for(primary: &Font, text: &str) -> Vec<Arc<Font>> {
+    // The wide space of Japanese titles is one of the characters a Latin font lacks.
     let mut missing: Vec<char> = text
         .chars()
-        .filter(|&c| !c.is_whitespace() && !c.is_control() && primary.lookup_glyph_index(c) == 0)
+        .filter(|&c| !c.is_control() && primary.lookup_glyph_index(c) == 0)
         .collect();
     let mut fonts = Vec::new();
-    for fallback in [cjk_fallback_font, symbol_fallback_font] {
+    for fallback in [
+        cjk_fallback_font,
+        korean_fallback_font,
+        symbol_fallback_font,
+    ] {
         if missing.is_empty() {
             break;
         }
@@ -935,6 +941,24 @@ fn fallbacks_for(primary: &Font, text: &str) -> Vec<Arc<Font>> {
         }
     }
     fonts
+}
+
+fn korean_fallback_font() -> Option<&'static LazyFont> {
+    static FALLBACK: OnceLock<Option<LazyFont>> = OnceLock::new();
+    FALLBACK
+        .get_or_init(|| {
+            #[cfg(not(target_os = "linux"))]
+            let path = system_font_path(&[r"C:\Windows\Fonts\malgun.ttf"])?;
+            #[cfg(target_os = "linux")]
+            let path = system_font_path(&["NotoSansCJK-Regular.ttc", "NotoSansKR-Regular.otf"])?;
+            let settings = FontSettings {
+                collection_index: 0,
+                scale: 96.0,
+                ..FontSettings::default()
+            };
+            LazyFont::new(FontSource::File(path), settings).ok()
+        })
+        .as_ref()
 }
 
 fn symbol_fallback_font() -> Option<&'static LazyFont> {
@@ -987,7 +1011,12 @@ fn cjk_fallback_font() -> Option<&'static LazyFont> {
 
 /// Appends `text` to `layout`, taking each printable character from the first font that has it:
 /// the primary font `fonts[0]`, then the system fallbacks (#93).
-fn append_text_with_fallback(layout: &mut Layout, fonts: &[&Font], text: &str, px_size: f32) {
+pub(crate) fn append_text_with_fallback(
+    layout: &mut Layout,
+    fonts: &[&Font],
+    text: &str,
+    px_size: f32,
+) {
     if fonts.len() < 2 {
         layout.append(fonts, &TextStyle::new(text, px_size, 0));
         return;
@@ -995,7 +1024,8 @@ fn append_text_with_fallback(layout: &mut Layout, fonts: &[&Font], text: &str, p
     let mut run_start = 0usize;
     let mut run_font_idx = 0usize;
     for (byte_idx, ch) in text.char_indices() {
-        let want_idx = if ch.is_whitespace() {
+        let plain = ch.is_control() || (ch.is_whitespace() && fonts[0].lookup_glyph_index(ch) != 0);
+        let want_idx = if plain {
             0
         } else {
             fonts
