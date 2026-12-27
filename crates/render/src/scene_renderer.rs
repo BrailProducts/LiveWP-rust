@@ -7430,13 +7430,11 @@ impl SceneRenderer {
                             .set([v[0].to_radians(), v[1].to_radians(), v[2].to_radians()]);
                     }
                     if let Some(s) = &tl.scripts.text {
-                        let cur = tl
-                            .runtime_text
-                            .borrow()
-                            .clone()
-                            .unwrap_or_else(|| s.current.borrow().clone());
-                        let next = se.update_string(s.handle, &cur);
-                        *s.current.borrow_mut() = next.clone();
+                        let next = match tl.runtime_text.borrow().as_deref() {
+                            Some(text) => se.update_string(s.handle, text),
+                            None => se.update_string(s.handle, &s.current.borrow()),
+                        };
+                        s.current.borrow_mut().clone_from(&next);
                         *tl.runtime_text.borrow_mut() = Some(next);
                     }
                 }
@@ -7531,9 +7529,8 @@ impl SceneRenderer {
                     if let Some(s) = &layer.scripts.text
                         && let Some((_, rt)) = &layer.text_source
                     {
-                        let cur = s.current.borrow().clone();
-                        let v = se.update_string(s.handle, &cur);
-                        *s.current.borrow_mut() = v.clone();
+                        let v = se.update_string(s.handle, &s.current.borrow());
+                        s.current.borrow_mut().clone_from(&v);
                         *rt.borrow_mut() = Some(v);
                     }
                 }
