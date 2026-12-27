@@ -367,6 +367,13 @@
                     <option value="center" data-i18n="inspector.alignCenter">Center (1:1)</option>
                   </select>
                 </div>
+                <div class="prop-row is-stacked" id="wp-zoom-row">
+                  <div class="prop-label" data-i18n="inspector.zoom">Zoom</div>
+                  <div class="prop-control">
+                    <input type="range" class="win-slider" id="wp-zoom" min="100" max="300" step="5" value="100" />
+                    <span class="mono-val" id="wp-zoom-val">100%</span>
+                  </div>
+                </div>
                 <div class="prop-row is-stacked" id="wp-position-x-row">
                   <div class="prop-label" data-i18n="inspector.positionX">Horizontal position</div>
                   <div class="prop-slider-wrap">
@@ -1503,6 +1510,14 @@
                 <button class="win-btn" id="btn-browse-dir" data-i18n="settings.addFolder">Add Folder…</button>
               </div>
               <ul class="dir-list" id="dir-list"></ul>
+            </div>
+
+            <div class="win-setting-card">
+              <div>
+                <div class="setting-title" data-i18n="settings.weImportTitle">Folders and playlists from Wallpaper Engine</div>
+                <div class="setting-desc" data-i18n="settings.weImportDesc">Adds its folders and the playlists your screens use. Nothing there or here is removed.</div>
+              </div>
+              <button class="win-btn" id="btn-we-import" data-i18n="settings.weImportButton">Import</button>
             </div>
 
             <div class="win-setting-card" id="hidden-wallpapers-card" hidden>

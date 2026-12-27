@@ -134,6 +134,9 @@ pub enum UiRequest {
         position_x: Option<f32>,
         #[serde(default)]
         position_y: Option<f32>,
+        /// How much closer the picture is shown, `1.0..=3.0`.
+        #[serde(default)]
+        zoom: Option<f32>,
         /// When a video stops: `-1` never, `0` after playing once, else after that many seconds.
         #[serde(default)]
         stop_after: Option<i32>,
@@ -212,6 +215,8 @@ pub enum UiRequest {
     },
     /// Restore all user-hidden library wallpapers (#77).
     RestoreHiddenWallpapers,
+    /// Add the folders and screen playlists of Wallpaper Engine to the library (#224).
+    ImportWallpaperEngine,
     /// Import one or more files or folders dropped onto the `frame-ui` window via Drag & Drop.
     ImportDroppedPaths {
         /// Absolute Windows paths dropped by the user.
@@ -733,6 +738,8 @@ pub struct UiWallpaperItem {
     pub position_x: f32,
     /// The same from top to bottom.
     pub position_y: f32,
+    /// How much closer the picture is shown, `1.0..=3.0`.
+    pub zoom: f32,
     /// When a video stops: `-1` never, `0` after playing once, else after that many seconds.
     pub stop_after: i32,
 }
@@ -1284,6 +1291,7 @@ fn imported_path_to_ui(
             flip_y: disp.flip_y,
             position_x: disp.position_x,
             position_y: disp.position_y,
+            zoom: disp.zoom,
             stop_after: stop_after_to_ui(disp.stop_after),
         });
     }
@@ -1378,6 +1386,7 @@ fn imported_path_to_ui(
         flip_y: disp.flip_y,
         position_x: disp.position_x,
         position_y: disp.position_y,
+        zoom: disp.zoom,
         stop_after: stop_after_to_ui(disp.stop_after),
     })
 }
@@ -1477,6 +1486,7 @@ fn wallpaper_entry_to_ui(
         flip_y: disp.flip_y,
         position_x: disp.position_x,
         position_y: disp.position_y,
+        zoom: disp.zoom,
         stop_after: stop_after_to_ui(disp.stop_after),
     }
 }
