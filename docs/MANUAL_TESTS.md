@@ -480,3 +480,11 @@ Needs two displays of the same aspect ratio.
 
 - [ ] On a video, set Zoom to 200%: the picture is closer and the position sliders move it to each edge. At 100% it looks as before.
 - [ ] The same on a scene; clicks on its buttons still land where the buttons are.
+
+## Proxy, library view, start change and shortcuts (#272, #248, #260, #275)
+
+- [ ] Settings, Library: with a proxy `http://host:port`, a YouTube video is added and plays; an address without `http://` is refused with a message.
+- [ ] Change sort, thumbnail size, folder and filters, close to the tray and open again: all are as left.
+- [ ] Ctrl+click and Shift+click pick several wallpapers; the right-click menu adds them to a folder and a playlist, and Escape unpicks.
+- [ ] Playlists: "Change when frame-rust starts" on, quit and start: another wallpaper shows, and nothing changes after "Stop".
+- [ ] Settings, Hotkeys: add shortcuts for two playlists on one display and "next" on all; each works with the app in the tray, `Ctrl+C` is refused.
