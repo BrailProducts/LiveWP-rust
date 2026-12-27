@@ -475,3 +475,8 @@ Needs two displays of the same aspect ratio.
 ## Explorer restart
 
 - [ ] With a scene, then a video wallpaper running, restart Windows Explorer from Task Manager: the wallpaper is back and moving within a few seconds, without applying it again.
+
+## Zoom
+
+- [ ] On a video, set Zoom to 200%: the picture is closer and the position sliders move it to each edge. At 100% it looks as before.
+- [ ] The same on a scene; clicks on its buttons still land where the buttons are.
