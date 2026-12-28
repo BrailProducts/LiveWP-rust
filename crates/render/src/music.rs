@@ -438,6 +438,7 @@ pub struct MusicRenderer {
     disc_angle: f32,
     last_step_at: Instant,
     hovered_control: Option<MusicControlButton>,
+    repeat_enabled: bool,
     needs_redraw: bool,
 }
 
@@ -682,6 +683,7 @@ impl MusicRenderer {
             disc_angle: 0.0,
             last_step_at: now,
             hovered_control: None,
+            repeat_enabled: false,
             needs_redraw: true,
         }
     }
@@ -766,6 +768,14 @@ impl MusicRenderer {
     pub fn set_hovered_control(&mut self, hovered: Option<MusicControlButton>) {
         if self.hovered_control != hovered {
             self.hovered_control = hovered;
+            self.needs_redraw = true;
+        }
+    }
+
+    /// Updates the Repeat button toggle state (normal vs repeat).
+    pub fn set_repeat_enabled(&mut self, enabled: bool) {
+        if self.repeat_enabled != enabled {
+            self.repeat_enabled = enabled;
             self.needs_redraw = true;
         }
     }
@@ -899,7 +909,15 @@ impl MusicRenderer {
             Some(MusicControlButton::Previous) => 0.0,
             Some(MusicControlButton::PlayPause) => 1.0,
             Some(MusicControlButton::Next) => 2.0,
+            Some(MusicControlButton::Repeat) => 3.0,
             None => -1.0,
+        };
+        let controls_flag = if !self.config.show_controls {
+            0.0
+        } else if self.repeat_enabled {
+            2.0
+        } else {
+            1.0
         };
 
         let uniforms = MusicUniforms {
@@ -934,7 +952,7 @@ impl MusicRenderer {
             flags_d: [
                 self.play_ease,
                 self.physics.sub_bass,
-                if self.config.show_controls { 1.0 } else { 0.0 },
+                controls_flag,
                 hovered_id,
             ],
             color_base: [pal.base[0], pal.base[1], pal.base[2], pal.avg_luminance],
