@@ -138,6 +138,8 @@ pub enum PauseReason {
     SessionLocked,
     /// Windows Battery Saver is enabled.
     BatterySaver,
+    /// Windows 11 Energy Saver is enabled (#297).
+    EnergySaver,
     /// Laptop is running on battery power (`ACLineStatus == 0`).
     OnBattery,
     /// User-defined per-application rule requested pause for the foreground executable.
@@ -169,6 +171,8 @@ pub struct PauseSignals {
     pub energy_saver_active: bool,
     /// Whether the system is running on laptop battery power (`ACLineStatus == 0`).
     pub on_battery_power: bool,
+    /// Whether the system reports having a battery (`BatteryFlag` neither `NoSystemBattery` nor `Unknown`).
+    pub has_battery: bool,
     /// Whether Windows reports global exclusive fullscreen (`QUNS_RUNNING_D3D_FULL_SCREEN` etc.).
     pub exclusive_fullscreen: bool,
     /// Optional foreground window `(HMONITOR as isize, window_rect)` if non-shell & uncloaked.
@@ -222,12 +226,24 @@ pub(crate) fn evaluate_pause_states_with_fullscreen(
             .collect();
     }
 
-    if policy.pause_on_battery_saver && signals.battery_saver_active
-        || policy.pause_on_energy_saver && signals.energy_saver_active
-    {
+    if policy.pause_on_battery_saver && signals.battery_saver_active {
         return monitors
             .iter()
             .map(|m| (m.device_name.clone(), PauseReason::BatterySaver))
+            .collect();
+    }
+
+    // Windows 11 26xxx can report `ENERGY_SAVER_STATUS != 0` even on a laptop plugged into AC
+    // power (`ACLineStatus == 1`), silently freezing wallpapers (#297). Only pause for Energy
+    // Saver while running on battery, or on battery-less desktop PCs where the user explicitly
+    // opted into `pause_on_energy_saver`.
+    if policy.pause_on_energy_saver
+        && signals.energy_saver_active
+        && (signals.on_battery_power || !signals.has_battery)
+    {
+        return monitors
+            .iter()
+            .map(|m| (m.device_name.clone(), PauseReason::EnergySaver))
             .collect();
     }
 
@@ -340,15 +356,33 @@ pub(crate) fn set_energy_saver_status(status: u32) {
     ENERGY_SAVER.store(status != 0, Ordering::Release);
 }
 
+#[cfg(any(windows, test))]
+const fn power_flags_from_status(
+    system_status_flag: u8,
+    ac_line_status: u8,
+    battery_flag: u8,
+) -> (bool, bool, bool) {
+    // `SystemStatusFlag == 1` = legacy Battery Saver ON;
+    // `ACLineStatus == 0` = Offline (on battery);
+    // `BatteryFlag`: bit 128 (`0x80`) = no system battery, `255` = unknown.
+    let battery_saver = system_status_flag == 1;
+    let on_battery = ac_line_status == 0;
+    let has_battery = battery_flag != 255 && (battery_flag & 128) == 0;
+    (battery_saver, on_battery, has_battery)
+}
+
 #[cfg(windows)]
-fn query_power_flags() -> (bool, bool) {
+fn query_power_flags() -> (bool, bool, bool) {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: `status` is valid writable memory for `GetSystemPowerStatus`.
     if unsafe { GetSystemPowerStatus(&mut status) }.is_ok() {
-        // `SystemStatusFlag == 1` = Battery Saver ON; `ACLineStatus == 0` = Offline (battery).
-        return (status.SystemStatusFlag == 1, status.ACLineStatus == 0);
+        return power_flags_from_status(
+            status.SystemStatusFlag,
+            status.ACLineStatus,
+            status.BatteryFlag,
+        );
     }
-    (false, false)
+    (false, false, false)
 }
 
 /// Queries live Windows Battery Saver status via `GetSystemPowerStatus`.
@@ -437,7 +471,7 @@ pub fn sample_live_pause_signals(
     ignored_hwnds: &HashSet<isize>,
     query_foreground_exe: bool,
 ) -> PauseSignals {
-    let (battery_saver_active, on_battery_power) = query_power_flags();
+    let (battery_saver_active, on_battery_power, has_battery) = query_power_flags();
 
     // SAFETY: `SHQueryUserNotificationState` is a pure read-only Shell query.
     // Intentionally excludes `QUNS_BUSY` (which produces false positives on Windows 11
@@ -461,6 +495,7 @@ pub fn sample_live_pause_signals(
         battery_saver_active,
         energy_saver_active: ENERGY_SAVER.load(Ordering::Acquire),
         on_battery_power,
+        has_battery,
         exclusive_fullscreen,
         foreground_window,
         foreground_exe,
@@ -825,6 +860,7 @@ mod tests {
             battery_saver_active: false,
             energy_saver_active: false,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: Some((1, PixelRect::new(0, 0, 1920, 1080))),
             foreground_exe: None,
@@ -846,6 +882,7 @@ mod tests {
             battery_saver_active: false,
             energy_saver_active: false,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: None,
             foreground_exe: None,
@@ -879,26 +916,75 @@ mod tests {
     }
 
     #[test]
-    fn energy_saver_pauses_only_when_asked_for() {
+    fn energy_saver_pauses_only_when_asked_for_and_not_on_plugged_in_laptop() {
         let monitors = [mon("DISPLAY1", 1, PixelRect::new(0, 0, 1920, 1080))];
-        let signals = PauseSignals {
+        let asked = PausePolicy {
+            pause_on_energy_saver: true,
+            ..PausePolicy::default()
+        };
+
+        // Desktop PC without a battery (`has_battery = false`): pauses with `EnergySaver` only
+        // when the user explicitly opted into `pause_on_energy_saver`.
+        let desktop = PauseSignals {
             session_locked: false,
             battery_saver_active: false,
             energy_saver_active: true,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: None,
             foreground_exe: None,
             maximized_monitors: vec![],
         };
-        let states = evaluate_pause_states(&monitors, &signals, &PausePolicy::default());
-        assert!(states.iter().all(|(_, r)| *r == PauseReason::Active));
-        let asked = PausePolicy {
-            pause_on_energy_saver: true,
-            ..PausePolicy::default()
+        assert!(
+            evaluate_pause_states(&monitors, &desktop, &PausePolicy::default())
+                .iter()
+                .all(|(_, r)| *r == PauseReason::Active)
+        );
+        assert!(
+            evaluate_pause_states(&monitors, &desktop, &asked)
+                .iter()
+                .all(|(_, r)| *r == PauseReason::EnergySaver)
+        );
+
+        // Laptop plugged into AC power (`has_battery = true`, `on_battery_power = false`):
+        // Windows 11 26xxx can leave `ENERGY_SAVER_STATUS != 0` set while plugged in, so never
+        // freeze playback on AC power (#297).
+        let laptop_plugged_in = PauseSignals {
+            has_battery: true,
+            on_battery_power: false,
+            ..desktop.clone()
         };
-        let states = evaluate_pause_states(&monitors, &signals, &asked);
-        assert!(states.iter().all(|(_, r)| *r == PauseReason::BatterySaver));
+        assert!(
+            evaluate_pause_states(&monitors, &laptop_plugged_in, &asked)
+                .iter()
+                .all(|(_, r)| *r == PauseReason::Active)
+        );
+
+        // Laptop running on battery (`has_battery = true`, `on_battery_power = true`): pauses
+        // with distinct `PauseReason::EnergySaver`.
+        let laptop_on_battery = PauseSignals {
+            has_battery: true,
+            on_battery_power: true,
+            ..desktop
+        };
+        assert!(
+            evaluate_pause_states(&monitors, &laptop_on_battery, &asked)
+                .iter()
+                .all(|(_, r)| *r == PauseReason::EnergySaver)
+        );
+    }
+
+    #[test]
+    fn power_flags_decode_battery_presence_and_ac_status() {
+        // Laptop plugged in (ACLineStatus=1, BatteryFlag=1 high, SystemStatusFlag=0).
+        assert_eq!(power_flags_from_status(0, 1, 1), (false, false, true));
+        // Laptop on battery with Battery Saver ON.
+        assert_eq!(power_flags_from_status(1, 0, 2), (true, true, true));
+        // Desktop PC with no system battery (BatteryFlag=128).
+        assert_eq!(power_flags_from_status(0, 1, 128), (false, false, false));
+        // Unknown battery status (BatteryFlag=255) falls back to no-battery.
+        assert_eq!(power_flags_from_status(0, 1, 255), (false, false, false));
     }
 
     #[test]
@@ -912,6 +998,7 @@ mod tests {
             battery_saver_active: true,
             energy_saver_active: false,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: None,
             foreground_exe: None,
@@ -925,6 +1012,7 @@ mod tests {
             battery_saver_active: false,
             energy_saver_active: false,
             on_battery_power: true,
+            has_battery: true,
             exclusive_fullscreen: false,
             foreground_window: None,
             foreground_exe: None,
@@ -946,6 +1034,7 @@ mod tests {
             battery_saver_active: false,
             energy_saver_active: false,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: None,
             foreground_exe: None,
@@ -981,6 +1070,7 @@ mod tests {
             battery_saver_active: false,
             energy_saver_active: false,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: Some((1, PixelRect::new(100, 100, 800, 600))),
             foreground_exe: Some("obs64.exe".to_string()),
@@ -997,6 +1087,7 @@ mod tests {
             battery_saver_active: false,
             energy_saver_active: false,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: Some((1, PixelRect::new(0, 0, 1920, 1080))),
             foreground_exe: Some("chrome.exe".to_string()),
@@ -1012,6 +1103,7 @@ mod tests {
             battery_saver_active: false,
             energy_saver_active: false,
             on_battery_power: false,
+            has_battery: false,
             exclusive_fullscreen: false,
             foreground_window: Some((1, PixelRect::new(100, 100, 900, 600))),
             foreground_exe: Some("vlc.exe".to_string()),
