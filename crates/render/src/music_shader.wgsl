@@ -12,7 +12,7 @@ struct MusicUniforms {
     color_base: vec4<f32>,      // rgb, avg_luminance
     color_mid: vec4<f32>,       // rgb, has_track
     color_accent: vec4<f32>,    // rgb, is_playing_raw
-    color_highlight: vec4<f32>, // rgb, 0
+    color_highlight: vec4<f32>, // rgb, disc_angle (rad, integrated monotonically)
     spectrum_l: array<vec4<f32>, 16>,
     spectrum_r: array<vec4<f32>, 16>,
     peaks: array<vec4<f32>, 16>,
@@ -122,12 +122,12 @@ fn draw_liquid_mesh(uv: vec2<f32>, time_sec: f32, base: vec3<f32>, mid: vec3<f32
     return boost_saturation(mesh, 1.18);
 }
 
-fn draw_placeholder_art(local_uv: vec2<f32>, time_sec: f32, play_ease: f32, acc: vec3<f32>, mid: vec3<f32>) -> vec3<f32> {
+fn draw_placeholder_art(local_uv: vec2<f32>, disc_angle: f32, acc: vec3<f32>, mid: vec3<f32>) -> vec3<f32> {
     let c = (local_uv - vec2<f32>(0.5)) * 2.0;
     let d = length(c);
     var col = mix(vec3<f32>(0.07, 0.08, 0.12), mid * 0.65, clamp(1.0 - d * 0.82, 0.0, 1.0));
     let disc = smoothstep(0.70, 0.68, d);
-    let ang = atan2(c.y, c.x) + time_sec * 0.48 * play_ease;
+    let ang = atan2(c.y, c.x) + disc_angle;
     let sheen = 0.065 * pow(max(0.0, cos(ang * 2.0)), 6.0);
     let grooves = 0.032 * sin(d * 60.0) + sheen;
     let vinyl = vec3<f32>(0.065, 0.07, 0.09) + vec3<f32>(grooves);
@@ -314,8 +314,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
         if (d_halo < 2.0) {
             let local_uv = clamp((px - (center - half_sz)) / sz, vec2<f32>(0.0), vec2<f32>(1.0));
-            let a_prev = select(draw_placeholder_art(local_uv, time_sec, play_ease, acc_c, mid_c), textureSampleLevel(t_art_prev, s_lin, cover_uv(local_uv, 1.0, art_aspect_prev), 0.0).rgb, has_art_prev);
-            let a_curr = select(draw_placeholder_art(local_uv, time_sec, play_ease, acc_c, mid_c), textureSampleLevel(t_art_curr, s_lin, cover_uv(local_uv, 1.0, art_aspect_curr), 0.0).rgb, has_art_curr);
+            let a_prev = select(draw_placeholder_art(local_uv, u.color_highlight.w, acc_c, mid_c), textureSampleLevel(t_art_prev, s_lin, cover_uv(local_uv, 1.0, art_aspect_prev), 0.0).rgb, has_art_prev);
+            let a_curr = select(draw_placeholder_art(local_uv, u.color_highlight.w, acc_c, mid_c), textureSampleLevel(t_art_curr, s_lin, cover_uv(local_uv, 1.0, art_aspect_curr), 0.0).rgb, has_art_curr);
             var card = mix(a_prev, a_curr, art_fade);
             // Gently settle/dim artwork slightly while paused.
             card *= 0.88 + 0.12 * play_ease;

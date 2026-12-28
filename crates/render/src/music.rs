@@ -435,6 +435,7 @@ pub struct MusicRenderer {
     spectrum: AudioSpectrumSnapshot,
     physics: VizPhysics,
     play_ease: f32,
+    disc_angle: f32,
     last_step_at: Instant,
     hovered_control: Option<MusicControlButton>,
     needs_redraw: bool,
@@ -678,6 +679,7 @@ impl MusicRenderer {
             spectrum: AudioSpectrumSnapshot::SILENT,
             physics: VizPhysics::default(),
             play_ease: 0.0,
+            disc_angle: 0.0,
             last_step_at: now,
             hovered_control: None,
             needs_redraw: true,
@@ -822,6 +824,9 @@ impl MusicRenderer {
         if (self.play_ease - play_target).abs() <= 0.004 {
             self.play_ease = play_target;
         }
+        // Integrate phase monotonically from dt so changing play_ease never reverses the disc.
+        self.disc_angle =
+            (self.disc_angle + 0.48 * self.play_ease * dt).rem_euclid(std::f32::consts::TAU);
 
         if self.config.visualizer_enabled {
             self.physics.step(&self.spectrum, is_playing, dt);
@@ -945,7 +950,12 @@ impl MusicRenderer {
                 pal.accent[2],
                 if is_playing { 1.0 } else { 0.0 },
             ],
-            color_highlight: [pal.highlight[0], pal.highlight[1], pal.highlight[2], 0.0],
+            color_highlight: [
+                pal.highlight[0],
+                pal.highlight[1],
+                pal.highlight[2],
+                self.disc_angle,
+            ],
             spectrum_l: spec_l,
             spectrum_r: spec_r,
             peaks,
