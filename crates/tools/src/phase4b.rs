@@ -565,7 +565,7 @@ impl SceneRenderBundle {
             (gpu, ms)
         };
         let _awake = gpu.keep_awake();
-        let target_format = first_ms.format();
+        let preferred_format = first_ms.format();
         surfaces.insert(first_dev.clone(), first_ms);
 
         let mut max_w = first_w.max(1);
@@ -593,6 +593,9 @@ impl SceneRenderBundle {
             surfaces.insert(dev, ms);
         }
 
+        let target_format =
+            SceneMonitorSurface::align_formats(&gpu, surfaces.values_mut(), preferred_format)
+                .map_err(|e| e.to_string())?;
         let mut assets =
             SceneAssetSource::open(scene_path, we_assets).map_err(|e| e.to_string())?;
         let mut quality = SceneQualityConfig::default();
@@ -665,7 +668,7 @@ impl SceneRenderBundle {
                     self.gpu.summary().dx12_presentation == Dx12PresentationMode::BltSwapchain;
                 #[cfg(not(windows))]
                 let use_blt = false;
-                let ms = if use_blt {
+                let mut ms = if use_blt {
                     #[cfg(windows)]
                     {
                         SceneMonitorSurface::new_d3d11_blt(&self.gpu, win.hwnd_isize(), w, h)
@@ -679,6 +682,8 @@ impl SceneRenderBundle {
                         .map_err(|e| e.to_string())?;
                     SceneMonitorSurface::new(&self.gpu, surf, w, h).map_err(|e| e.to_string())?
                 };
+                ms.match_format(&self.gpu, self.renderer.target_format())
+                    .map_err(|e| format!("{name}: {e}"))?;
                 self.surfaces.insert(name.to_string(), ms);
             }
         }
