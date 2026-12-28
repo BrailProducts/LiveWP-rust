@@ -420,7 +420,7 @@
   "settings.muteMaximized": "Ekranı kaplayan pencerelerde sessize al",
   "settings.muteMaximizedDesc": "Sesli duvar kağıdı başka bir ekranda olsa bile herhangi bir ekranda",
   "settings.resumeAudio": "Bir süre sonra sesi yeniden çal",
-  "settings.resumeAudioDesc": "Yukarıdaki iki seçenekten biri açıkken, hiçbir uygulama bu süre boyunca ses çalmazsa ses geri gelir. Bir uygulama ses çalınca yine kesilir.",
+  "settings.resumeAudioDesc": "Yukarıdaki iki seçenekten biri açıkken, hiçbir uygulama bu süre boyunca ses çalmazsa pencere hâlâ açık olsa bile ses geri gelir. Bir uygulama ses çalınca yine kesilir ve süre baştan başlar.",
   "settings.resumeAudio15": "15 dakika sonra",
   "settings.resumeAudio60": "1 saat sonra",
   "settings.resumeAudioMuted": "Bu seçeneği kullanmak için \"Tüm duvar kağıdı seslerini kapat\" ayarını kapatın.",

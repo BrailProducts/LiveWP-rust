@@ -464,7 +464,7 @@
   "settings.muteMaximized": "Silenciar con ventanas maximizadas",
   "settings.muteMaximizedDesc": "En cualquier pantalla, aunque el fondo con sonido esté en otra",
   "settings.resumeAudio": "Volver a reproducir el audio tras un tiempo",
-  "settings.resumeAudioDesc": "Con cualquiera de las dos opciones anteriores, el sonido vuelve cuando ninguna aplicación ha sonado durante ese tiempo. Se calla otra vez en cuanto suene una.",
+  "settings.resumeAudioDesc": "Con cualquiera de las dos opciones anteriores, el sonido vuelve cuando ninguna aplicación ha sonado durante ese tiempo, aunque la ventana siga abierta. Si suena una, se calla y la espera empieza de cero.",
   "settings.resumeAudio15": "Tras 15 minutos",
   "settings.resumeAudio60": "Tras 1 hora",
   "settings.resumeAudioMuted": "Desactiva «Silenciar todos los fondos» para usar esta opción.",
