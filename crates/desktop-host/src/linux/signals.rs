@@ -166,6 +166,7 @@ pub(crate) fn pause_signals(
         battery_saver_active: system.power_saver && system.on_battery,
         energy_saver_active: false,
         on_battery_power: system.on_battery,
+        has_battery: system.on_battery,
         exclusive_fullscreen: false,
         foreground_window,
         foreground_exe,
